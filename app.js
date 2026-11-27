@@ -432,19 +432,48 @@ const vecCache = (()=>{
   };
 })();
 
-// fingerprints for every photo in scope (cached in this browser)
+// ---- per-photo features: overall fingerprint (cls) + a few "part" fingerprints of the object + background ----
+const normV = v => { let n=0; for(let k=0;k<v.length;k++) n+=v[k]*v[k]; n=Math.sqrt(n)||1; const o=new Float32Array(v.length); for(let k=0;k<v.length;k++) o[k]=v[k]/n; return o; };
+function meanNorm(list){ const D=list[0].length, m=new Float32Array(D); for(const v of list) for(let k=0;k<D;k++) m[k]+=v[k]; return normV(m); }
+function kmeans(vs, k){
+  if(vs.length<=k) return vs.map(normV);
+  let c=Array.from({length:k},(_,j)=>vs[Math.floor((j+0.5)*vs.length/k)]);
+  for(let it=0; it<6; it++){
+    const groups=Array.from({length:k},()=>[]);
+    for(const v of vs){ let bi=0,bs=-2; c.forEach((cc,j)=>{ const s=dot(v,cc); if(s>bs){bs=s;bi=j;} }); groups[bi].push(v); }
+    c=groups.map((g,j)=>g.length?meanNorm(g):c[j]);
+  }
+  return c;
+}
+async function photoFeatures(url){
+  const out = await vModel(await vProc(await tjs.RawImage.fromURL(url)));
+  const t=out.last_hidden_state, D=t.dims[2], T=t.dims[1];
+  const g=Math.floor(Math.sqrt(T-1)), N=g*g, off=T-N;
+  const P=[]; for(let p=0;p<N;p++) P.push(normV(t.data.subarray((off+p)*D,(off+p+1)*D)));
+  const cls = normV(out.pooler_output ? out.pooler_output.data : t.data.subarray(0,D));
+  const border = p => { const x=p%g, y=(p/g)|0; return x===0||y===0||x===g-1||y===g-1; };
+  const bg = meanNorm(P.filter((_,p)=>border(p)));
+  const inner = P.map((v,p)=>({v,p,s:dot(v,bg)})).filter(o=>!border(o.p));
+  const thr = inner.reduce((a,o)=>a+o.s,0)/inner.length;
+  let fg = inner.filter(o=>o.s<=thr).map(o=>o.v);
+  if(fg.length<8) fg = inner.map(o=>o.v);
+  const protos = kmeans(fg, 3);
+  const flat = new Float32Array(protos.length*D); protos.forEach((v,j)=>flat.set(v,j*D));
+  return { cls, bg, protos:flat, D };
+}
+// features for every photo in scope (cached in this browser only)
 async function getVectors(scope, alive, onStatus){
   const photos = scope.flatMap(it=>it.photos.slice(0,6).map(p=>({it,p})));
   const out=[]; let done=0;
   for(const {it,p} of photos){
     if(!alive()) return null;
-    const key = MODEL_ID+"|"+p;
-    let v = await vecCache.get(key);
-    if(!v){
+    const key = "f2|"+MODEL_ID+"|"+p;
+    let f = await vecCache.get(key);
+    if(!f || !f.protos){
       onStatus(done, photos.length);
-      try{ v = await embed(photoUrl(p)); vecCache.set(key, v); }catch(_){ v=null; }
+      try{ f = await photoFeatures(photoUrl(p)); vecCache.set(key, f); }catch(_){ f=null; }
     }
-    if(v) out.push({it,v});
+    if(f) out.push({it, v:f.cls, bg:f.bg, protos:f.protos, D:f.D});
     done++;
   }
   return out;
@@ -456,33 +485,51 @@ function rank(qv, vecs){
 }
 function scopeLabel(){ return tab==="__all" ? "比對全部收藏" : tab==="" ? "比對「未分類」" : `比對「${catById(tab)?.name||""}」`; }
 
-/* ---------- live camera ---------- */
+/* ---------- live camera: many pieces at once (default) or one piece ---------- */
 const MATCH = 0.55;
-let camRun=0, camStream=null, camTopId=null;
+const SENS = { low:0.50, mid:0.44, high:0.38 };
+let camRun=0, camStream=null, camTopId=null, camMode="multi", camSens="mid", camBoxes=[], frameMode="rect";
+// only touch the DOM when the content really changes, so the buttons stay tappable
+function setHTML(el, html){ if(el._h!==html){ el._h=html; el.innerHTML=html; } }
 function camStatusSet(html, frac){
-  $("camStatus").innerHTML=html;
+  setHTML($("camStatus"), html);
   $("camBarWrap").classList.toggle("hidden", frac==null);
   if(frac!=null) $("camBar").style.width=Math.round(frac*100)+"%";
 }
+function clearOverlay(){ const c=$("camOverlay"); c.getContext("2d").clearRect(0,0,c.width,c.height); camBoxes=[]; }
 function stopCam(){
   camRun++;
   if(camStream){ camStream.getTracks().forEach(t=>t.stop()); camStream=null; }
-  $("camVideo").srcObject=null;
+  $("camVideo").srcObject=null; clearOverlay();
   $("camOv").classList.add("hidden"); document.body.style.overflow="";
 }
+function renderCamControls(){
+  document.querySelectorAll("#camModeSeg button").forEach(b=>b.classList.toggle("on", b.dataset.v===camMode));
+  document.querySelectorAll("#camSensSeg button").forEach(b=>b.classList.toggle("on", b.dataset.v===camSens));
+  $("camSensSeg").classList.toggle("hidden", camMode!=="multi");
+  $("camGuide").classList.toggle("hidden", camMode!=="single");
+  $("camCard").classList.toggle("slim", camMode==="multi");
+}
+$("camModeSeg").addEventListener("click", e=>{ const b=e.target.closest("button"); if(!b||b.dataset.v===camMode) return; camMode=b.dataset.v; renderCamControls(); clearOverlay(); setHTML($("camAlt"),""); camTopId=null; });
+$("camSensSeg").addEventListener("click", e=>{ const b=e.target.closest("button"); if(b){ camSens=b.dataset.v; renderCamControls(); } });
 $("camClose").addEventListener("click", stopCam);
 $("camAlbum").addEventListener("click", ()=>{ stopCam(); $("findFile").click(); });
 document.addEventListener("visibilitychange", ()=>{ if(document.hidden && camStream) stopCam(); });
-$("camCard").addEventListener("click", ()=>{ if(camTopId){ const id=camTopId; stopCam(); openDetail(id); } });
+$("camCard").addEventListener("click", ()=>{ if(camMode==="single" && camTopId){ const id=camTopId; stopCam(); openDetail(id); } });
 $("camAlt").addEventListener("click", e=>{ const b=e.target.closest("[data-id]"); if(b){ stopCam(); openDetail(b.dataset.id); } });
+$("camOverlay").addEventListener("click", e=>{
+  const hit = camBoxes.find(b=>e.clientX>=b.x && e.clientX<=b.x+b.w && e.clientY>=b.y-26 && e.clientY<=b.y+b.h);
+  if(hit){ stopCam(); openDetail(hit.id); }
+});
 
 async function startCam(){
   const run=++camRun; camTopId=null;
-  $("camAlt").innerHTML=""; $("camGuide").classList.remove("hit");
+  setHTML($("camAlt"),""); $("camGuide").classList.remove("hit"); clearOverlay();
   $("camScope").textContent = scopeLabel();
+  renderCamControls();
   $("camOv").classList.remove("hidden"); document.body.style.overflow="hidden";
   const scope = items.filter(i=>(tab==="__all"||i.categoryId===tab) && (i.photos||[]).length);
-  if(!scope.length){ camStatusSet("這裡還沒有附照片的收藏可以比對。"); }
+  if(!scope.length) camStatusSet("這裡還沒有附照片的收藏可以比對。");
   if(!navigator.mediaDevices?.getUserMedia){ camStatusSet("這個瀏覽器不能開相機，請改用相簿照片。"); return; }
   try{
     camStream = await navigator.mediaDevices.getUserMedia({ audio:false, video:{ facingMode:{ideal:"environment"}, width:{ideal:1280}, height:{ideal:1280} } });
@@ -503,43 +550,136 @@ async function startCam(){
   };
   camStatusSet("準備辨識模型…");
   try{ await loadModel(); }catch(err){ if(run===camRun) camStatusSet("辨識模型載入失敗，請確認網路後再試。"); return; }
-  const vecs = await getVectors(scope, ()=>run===camRun, (d,t)=>camStatusSet(`第一次比對，正在記住收藏照片 ${d+1} / ${t}`, d/t));
+  const vecs = await getVectors(scope, ()=>run===camRun, (d,t)=>camStatusSet(`第一次使用，正在記住收藏照片 ${d+1} / ${t}`, d/t));
   if(!vecs || run!==camRun) return;
   if(!vecs.length){ camStatusSet("收藏的照片讀取失敗，請稍後再試。"); return; }
-  camStatusSet("把物品放進框框裡");
 
-  const canvas=document.createElement("canvas"); canvas.width=canvas.height=256;
-  const ctx=canvas.getContext("2d");
-  const ema=new Map();
+  // matrices for many-piece matching
+  const D = vecs[0].D || vecs[0].v.length;
+  const owners=[], protoList=[];
+  const itemIdx=new Map(), itemList=[];
+  for(const f of vecs){
+    if(!itemIdx.has(f.it.id)){ itemIdx.set(f.it.id, itemList.length); itemList.push(f.it); }
+    const k=f.protos.length/D;
+    for(let j=0;j<k;j++){ protoList.push(f.protos.subarray(j*D,(j+1)*D)); owners.push(itemIdx.get(f.it.id)); }
+  }
+  const Q=new Float32Array(protoList.length*D); protoList.forEach((v,j)=>Q.set(v,j*D));
+  const B=new Float32Array(vecs.length*D); vecs.forEach((f,j)=>B.set(f.bg,j*D));
+  const M=protoList.length, NB=vecs.length, nItems=itemList.length;
+
+  const work=document.createElement("canvas"), wctx=work.getContext("2d",{willReadFrequently:true});
+  const ema=new Map(), seen=new Map();
+  camStatusSet(camMode==="multi" ? "把鏡頭對著漂流木" : "把物品放進框框裡");
+
   while(run===camRun){
-    if(video.readyState>=2 && video.videoWidth){
-      // crop the guide square out of the (object-fit: cover) video
-      const vw=video.clientWidth, vh=video.clientHeight, w=video.videoWidth, h=video.videoHeight;
-      const g=$("camGuide").getBoundingClientRect(), vr=video.getBoundingClientRect();
-      const scale=Math.max(vw/w, vh/h), offX=(vw-w*scale)/2, offY=(vh-h*scale)/2;
-      const sx=(g.left-vr.left-offX)/scale, sy=(g.top-vr.top-offY)/scale, ss=g.width/scale;
-      ctx.drawImage(video, sx, sy, ss, ss, 0, 0, 256, 256);
-      try{
-        const qv = await embedImage(tjs.RawImage.fromCanvas(canvas));
-        if(run!==camRun) break;
+    if(!(video.readyState>=2 && video.videoWidth)){ await new Promise(r=>setTimeout(r,200)); continue; }
+    const vw=video.clientWidth, vh=video.clientHeight, w=video.videoWidth, h=video.videoHeight;
+    const vr=video.getBoundingClientRect();
+    const scale=Math.max(vw/w, vh/h), offX=(vw-w*scale)/2, offY=(vh-h*scale)/2;
+    try{
+      if(camMode==="single"){
+        const g=$("camGuide").getBoundingClientRect();
+        const sx=(g.left-vr.left-offX)/scale, sy=(g.top-vr.top-offY)/scale, ss=g.width/scale;
+        work.width=work.height=256; wctx.drawImage(video, sx, sy, ss, ss, 0, 0, 256, 256);
+        const qv = await embedImage(tjs.RawImage.fromCanvas(work));
+        if(run!==camRun || camMode!=="single") continue;
         for(const r of rank(qv, vecs)) ema.set(r.it.id, {it:r.it, s: ema.has(r.it.id) ? ema.get(r.it.id).s*0.55 + r.s*0.45 : r.s});
-        const list=[...ema.values()].sort((a,b)=>b.s-a.s), top=list[0];
-        const sure = top && top.s>=MATCH;
+        const list=[...ema.values()].sort((a,b)=>b.s-a.s), top=list[0], sure = top && top.s>=MATCH;
         $("camGuide").classList.toggle("hit", !!sure);
         if(sure){
           camTopId=top.it.id;
           camStatusSet(`<div class="num">${numLabel(top.it)}${top.it.place?" · "+esc(top.it.place):""}</div>
             <div class="row2"><span class="nm">${esc(top.it.name||"未命名")}</span><span class="pct">相似度 ${Math.round(top.s*100)}%</span></div>
             <div class="open">點這裡打開 ›</div>`);
-          $("camAlt").innerHTML = list.slice(1,3).filter(x=>x.s>=MATCH-0.1)
-            .map(x=>`<button data-id="${esc(x.it.id)}">也可能是 ${numLabel(x.it)} ${esc(x.it.name||"")}</button>`).join("");
+          setHTML($("camAlt"), list.slice(1,3).filter(x=>x.s>=MATCH-0.1).map(x=>`<button data-id="${esc(x.it.id)}">也可能是 ${numLabel(x.it)} ${esc(x.it.name||"")}</button>`).join(""));
         }else{
-          camTopId=null; $("camAlt").innerHTML="";
+          camTopId=null; setHTML($("camAlt"),"");
           camStatusSet(top ? `還認不出來，靠近一點、換個角度試試<div class="open">目前最接近：${numLabel(top.it)} ${esc(top.it.name||"")}（${Math.round(top.s*100)}%）</div>` : "把物品放進框框裡");
         }
-      }catch(err){ console.warn(err); }
-    }
-    await new Promise(r=>setTimeout(r,250));
+      } else {
+        // analyse the whole visible picture
+        const visW=vw/scale, visH=vh/scale, sx0=(w-visW)/2, sy0=(h-visH)/2;
+        let W,H,cx=sx0,cy=sy0,cw=visW,ch=visH;
+        if(frameMode==="rect"){
+          const L=392;
+          if(visH>=visW){ H=L; W=Math.max(140, Math.round(L*visW/visH/14)*14); } else { W=L; H=Math.max(140, Math.round(L*visH/visW/14)*14); }
+        } else { // fallback: centre square at the model's default size
+          const s=Math.min(visW,visH); cx=sx0+(visW-s)/2; cy=sy0+(visH-s)/2; cw=ch=s; W=H=224;
+        }
+        work.width=W; work.height=H; wctx.drawImage(video, cx, cy, cw, ch, 0, 0, W, H);
+        const px=wctx.getImageData(0,0,W,H).data, n=W*H, data=new Float32Array(3*n);
+        const mean=[0.485,0.456,0.406], std=[0.229,0.224,0.225];
+        for(let i=0;i<n;i++){ data[i]=(px[i*4]/255-mean[0])/std[0]; data[n+i]=(px[i*4+1]/255-mean[1])/std[1]; data[2*n+i]=(px[i*4+2]/255-mean[2])/std[2]; }
+        let out;
+        try{ out = await vModel({ pixel_values: new tjs.Tensor("float32", data, [1,3,H,W]) }); }
+        catch(err){ if(frameMode==="rect"){ frameMode="square"; continue; } throw err; }
+        if(run!==camRun || camMode!=="multi") continue;
+        const t=out.last_hidden_state, Dt=t.dims[2], gw=W/14, gh=H/14, N=gw*gh, off=t.dims[1]-N;
+        const T=SENS[camSens];
+        const lab=new Int16Array(N).fill(-1), sc=new Float32Array(N);
+        const best=new Float32Array(nItems);
+        for(let p=0;p<N;p++){
+          const v=normV(t.data.subarray((off+p)*Dt,(off+p+1)*Dt));
+          best.fill(-2);
+          for(let m=0;m<M;m++){ let s=0; const o=m*D; for(let k=0;k<D;k++) s+=v[k]*Q[o+k]; if(s>best[owners[m]]) best[owners[m]]=s; }
+          let b1=-2,b2=-2,bi=-1; for(let i=0;i<nItems;i++){ if(best[i]>b1){ b2=b1; b1=best[i]; bi=i; } else if(best[i]>b2) b2=best[i]; }
+          let bgS=-2; for(let j=0;j<NB;j++){ let s=0; const o=j*D; for(let k=0;k<D;k++) s+=v[k]*B[o+k]; if(s>bgS) bgS=s; }
+          if(b1>=T && b1-b2>=0.02 && b1>bgS+0.02){ lab[p]=bi; sc[p]=b1; }
+        }
+        // group neighbouring patches of the same piece
+        const vis=new Uint8Array(N), found=new Map();
+        for(let p=0;p<N;p++){
+          if(lab[p]<0||vis[p]) continue;
+          const id=lab[p], stack=[p]; vis[p]=1; let cnt=0,sum=0,x0=1e9,y0=1e9,x1=-1,y1=-1;
+          while(stack.length){
+            const q=stack.pop(), x=q%gw, y=(q/gw)|0; cnt++; sum+=sc[q];
+            if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y;
+            for(const [nx,ny] of [[x-1,y],[x+1,y],[x,y-1],[x,y+1]]){
+              if(nx<0||ny<0||nx>=gw||ny>=gh) continue; const r=ny*gw+nx;
+              if(!vis[r] && lab[r]===id){ vis[r]=1; stack.push(r); }
+            }
+          }
+          const prev=found.get(id);
+          if(cnt>=3 && (!prev || cnt>prev.cnt)) found.set(id,{cnt,score:sum/cnt,x0,y0,x1,y1});
+        }
+        // keep pieces seen in at least 2 of the last 3 frames, smooth their boxes
+        const now=new Set(found.keys());
+        for(const id of [...seen.keys()]) if(!now.has(id)){ const s=seen.get(id); s.hits=Math.max(0,s.hits-1); s.miss++; if(s.miss>2) seen.delete(id); }
+        for(const [id,f] of found){
+          const toScreen = (gx,gy) => [ (cx + gx*14*cw/W - sx0)*scale + vr.left, (cy + gy*14*ch/H - sy0)*scale + vr.top ];
+          const [ax,ay]=toScreen(f.x0,f.y0), [bx,by]=toScreen(f.x1+1,f.y1+1);
+          const s=seen.get(id);
+          if(s){ s.hits=Math.min(3,s.hits+1); s.miss=0; s.box=s.box.map((v,k)=>v*0.5+[ax,ay,bx,by][k]*0.5); s.score=f.score; }
+          else seen.set(id,{hits:1,miss:0,box:[ax,ay,bx,by],score:f.score});
+        }
+        drawBoxes(itemList, seen);
+      }
+    }catch(err){ console.warn(err); await new Promise(r=>setTimeout(r,500)); }
+    await new Promise(r=>requestAnimationFrame(r));
+  }
+}
+function drawBoxes(itemList, seen){
+  const c=$("camOverlay"), dpr=window.devicePixelRatio||1;
+  if(c.width!==innerWidth*dpr || c.height!==innerHeight*dpr){ c.width=innerWidth*dpr; c.height=innerHeight*dpr; }
+  const g=c.getContext("2d"); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,innerWidth,innerHeight);
+  camBoxes=[];
+  const shown=[...seen.entries()].filter(([,s])=>s.hits>=2).sort((a,b)=>b[1].score-a[1].score);
+  g.font='500 14px "Noto Sans TC", system-ui, sans-serif'; g.textBaseline="middle";
+  for(const [idx,s] of shown){
+    const it=itemList[idx]; if(!it) continue;
+    const [x0,y0,x1,y1]=s.box, w=x1-x0, h=y1-y0;
+    g.strokeStyle="rgba(255,255,255,.95)"; g.lineWidth=2; g.beginPath(); g.roundRect(x0,y0,w,h,10); g.stroke();
+    const label=`${numLabel(it)}  ${it.name||""}`, tw=g.measureText(label).width+18, lx=Math.max(4,Math.min(x0, innerWidth-tw-4)), ly=Math.max(4,y0-30);
+    g.fillStyle="rgba(255,255,255,.95)"; g.beginPath(); g.roundRect(lx,ly,tw,26,13); g.fill();
+    g.fillStyle="#1d1d1b"; g.fillText(label, lx+9, ly+13);
+    camBoxes.push({id:it.id, x:x0, y:y0, w, h});
+  }
+  if(shown.length){
+    camStatusSet(`畫面裡認出 ${shown.length} 件<div class="open">點標籤可以打開那一件</div>`);
+    setHTML($("camAlt"), shown.slice(0,8).map(([idx])=>itemList[idx]).filter(Boolean).sort((a,b)=>a.num-b.num).map(it=>`<button data-id="${esc(it.id)}">${numLabel(it)} ${esc(it.name||"")}</button>`).join(""));
+  } else {
+    camStatusSet(`把鏡頭對著漂流木<div class="open">還沒認出來，可以靠近一點，或把靈敏度調高</div>`);
+    setHTML($("camAlt"),"");
   }
 }
 

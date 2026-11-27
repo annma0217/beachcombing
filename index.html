@@ -142,10 +142,17 @@
   .res .badge{font-size:10px;border:1px solid var(--accent);color:var(--accent);border-radius:999px;padding:0 6px;margin-left:6px;vertical-align:middle}
   .cam{position:fixed;inset:0;background:#000;z-index:20;color:#fff;overflow:hidden}
   .cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .cam-foot{font-size:12px;color:rgba(255,255,255,.8);text-shadow:0 1px 3px rgba(0,0,0,.6)}
+  .cam-overlay{position:absolute;inset:0;width:100%;height:100%}
+  .cam-ctl{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+  .cam-seg{display:flex;background:rgba(0,0,0,.45);border-radius:999px;padding:3px}
+  .cam-seg button{background:none;border:none;color:rgba(255,255,255,.8);font:inherit;font-size:13px;padding:5px 12px;border-radius:999px;cursor:pointer;text-shadow:none}
+  .cam-seg button.on{background:#fff;color:#1d1d1b}
+  .cam-card.slim{min-height:0;padding:10px 16px}
   .cam-guide{position:absolute;left:50%;top:44%;width:72vmin;height:72vmin;transform:translate(-50%,-50%);border:2px solid rgba(255,255,255,.9);border-radius:18px;box-shadow:0 0 0 200vmax rgba(0,0,0,.38);transition:border-color .25s}
   .cam-guide.hit{border-color:#7ee2a8}
-  .cam-top{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:calc(env(safe-area-inset-top) + 14px) 16px 10px;font-size:13px;text-shadow:0 1px 3px rgba(0,0,0,.6)}
-  .cam-top button{background:rgba(0,0,0,.45);color:#fff;border:none;width:40px;height:40px;border-radius:50%;font-size:24px;line-height:1;cursor:pointer}
+  .cam-top{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:flex-start;padding:calc(env(safe-area-inset-top) + 14px) 16px 10px;font-size:13px;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+  #camClose{background:rgba(0,0,0,.45);color:#fff;border:none;width:40px;height:40px;border-radius:50%;font-size:24px;line-height:1;cursor:pointer;flex:0 0 auto}
   .cam-bottom{position:absolute;left:0;right:0;bottom:0;padding:0 16px calc(env(safe-area-inset-bottom) + 18px);display:flex;flex-direction:column;align-items:center;gap:8px}
   .cam-card{width:100%;max-width:440px;background:rgba(255,255,255,.95);color:#1d1d1b;border:none;border-radius:16px;padding:14px 16px;text-align:left;cursor:pointer;font:inherit;min-height:64px}
   .cam-card .num{font-size:12px;color:#8a8a85;letter-spacing:.04em}
@@ -307,12 +314,19 @@
 <!-- Live camera -->
 <div id="camOv" class="cam hidden">
   <video id="camVideo" playsinline muted autoplay></video>
-  <div class="cam-guide" id="camGuide"></div>
-  <div class="cam-top"><span id="camScope"></span><button type="button" id="camClose" aria-label="關閉">×</button></div>
+  <canvas id="camOverlay" class="cam-overlay"></canvas>
+  <div class="cam-guide hidden" id="camGuide"></div>
+  <div class="cam-top">
+    <div class="cam-ctl">
+      <div class="cam-seg" id="camModeSeg"><button data-v="multi">多件</button><button data-v="single">單件</button></div>
+      <div class="cam-seg" id="camSensSeg" title="靈敏度"><button data-v="low">嚴格</button><button data-v="mid">一般</button><button data-v="high">寬鬆</button></div>
+    </div>
+    <button type="button" id="camClose" aria-label="關閉">×</button>
+  </div>
   <div class="cam-bottom">
     <button type="button" class="cam-card" id="camCard"><div id="camStatus">開啟相機中…</div><div class="find-bar hidden" id="camBarWrap"><div id="camBar"></div></div></button>
     <div id="camAlt" class="cam-alt"></div>
-    <button type="button" id="camAlbum" class="cam-link">改用相簿裡的照片</button>
+    <div class="cam-foot"><span id="camScope"></span> · <button type="button" id="camAlbum" class="cam-link">改用相簿照片</button></div>
   </div>
 </div>
 
