@@ -391,6 +391,111 @@ $("fNoDate").addEventListener("change", e=>{
 });
 $("fab").addEventListener("click", ()=>openForm(null));
 
+
+/* ---------- photo search (runs in the browser; nothing is written to the database) ---------- */
+const MODEL_ID = "Xenova/dinov2-small";
+const TJS_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1";
+let tjs=null, vModel=null, vProc=null, modelLoading=null, onModelProgress=null;
+function loadModel(){
+  if(vModel) return Promise.resolve();
+  if(!modelLoading) modelLoading=(async()=>{
+    tjs = await import(TJS_URL);
+    const progress_callback = p => onModelProgress && onModelProgress(p);
+    vProc = await tjs.AutoProcessor.from_pretrained(MODEL_ID, { progress_callback });
+    vModel = await tjs.AutoModel.from_pretrained(MODEL_ID, { progress_callback, dtype:"q8" });
+  })().catch(e=>{ modelLoading=null; throw e; });
+  return modelLoading;
+}
+async function embed(src){
+  const img = src instanceof Blob ? await tjs.RawImage.fromBlob(src) : await tjs.RawImage.fromURL(src);
+  const out = await vModel(await vProc(img));
+  let v;
+  if(out.pooler_output) v = Array.from(out.pooler_output.data);
+  else { const t=out.last_hidden_state, d=t.dims[t.dims.length-1]; v = Array.from(t.data.slice(0,d)); }
+  let n=0; for(const x of v) n+=x*x; n=Math.sqrt(n)||1;
+  return Float32Array.from(v, x=>x/n);
+}
+const dot = (a,b) => { let s=0; for(let k=0;k<a.length;k++) s+=a[k]*b[k]; return s; };
+// cache each photo's fingerprint in this browser only (IndexedDB), so the next search is fast
+const vecCache = (()=>{
+  let dbp=null;
+  const open = () => dbp || (dbp = new Promise((res,rej)=>{
+    const r=indexedDB.open("shiwu-vectors",1);
+    r.onupgradeneeded=()=>r.result.createObjectStore("v");
+    r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error);
+  }));
+  return {
+    async get(k){ try{ const d=await open(); return await new Promise(res=>{ const q=d.transaction("v").objectStore("v").get(k); q.onsuccess=()=>res(q.result); q.onerror=()=>res(undefined); }); }catch(_){ return undefined; } },
+    async set(k,v){ try{ const d=await open(); d.transaction("v","readwrite").objectStore("v").put(v,k); }catch(_){} }
+  };
+})();
+
+let findRun=0, findUrl=null;
+function findStatus(t, frac){
+  $("findStatus").textContent=t;
+  $("findBarWrap").classList.toggle("hidden", frac==null);
+  if(frac!=null) $("findBar").style.width=Math.round(frac*100)+"%";
+}
+$("findBtn").addEventListener("click", ()=>$("findFile").click());
+$("findAgain").addEventListener("click", ()=>$("findFile").click());
+$("findFile").addEventListener("change", e=>{ const f=e.target.files[0]; e.target.value=""; if(f) runFind(f); });
+document.querySelectorAll('[data-close="findOv"]').forEach(b=>b.addEventListener("click", ()=>{ findRun++; }));
+
+async function runFind(file){
+  const run=++findRun;
+  if(findUrl) URL.revokeObjectURL(findUrl);
+  findUrl=URL.createObjectURL(file); $("findImg").src=findUrl;
+  $("findRes").innerHTML="";
+  const inCat = tab!=="__all" && tab!=="";
+  const scope = items.filter(i=>(tab==="__all"||i.categoryId===tab) && (i.photos||[]).length);
+  $("findScope").textContent = inCat ? `在「${catById(tab)?.name||""}」裡比對` : (tab===""?"在「未分類」裡比對":"在全部收藏裡比對");
+  open("findOv");
+  if(!scope.length){ findStatus("這裡還沒有附照片的收藏可以比對。"); return; }
+
+  const loaded = {};
+  onModelProgress = p => {
+    if(run!==findRun || p.status!=="progress" || !p.total) return;
+    loaded[p.file]={l:p.loaded,t:p.total};
+    const all=Object.values(loaded), l=all.reduce((a,b)=>a+b.l,0), t=all.reduce((a,b)=>a+b.t,0);
+    findStatus(`第一次使用，正在下載辨識模型（${(t/1048576).toFixed(0)} MB）…`, l/t);
+  };
+  findStatus("準備辨識模型…", null);
+  try{ await loadModel(); }
+  catch(err){ if(run===findRun) findStatus("辨識模型載入失敗，請確認網路後再試一次。（"+errMsg(err)+"）"); return; }
+  if(run!==findRun) return;
+
+  let qv;
+  try{ findStatus("分析你拍的照片…", null); qv = await embed(await shrink(file)); }
+  catch(err){ findStatus("這張照片讀不出來，換一張試試。（"+errMsg(err)+"）"); return; }
+
+  const photos = scope.flatMap(it=>it.photos.slice(0,6).map(p=>({it,p})));
+  const best = new Map(); let done=0;
+  for(const {it,p} of photos){
+    if(run!==findRun) return;
+    const key = MODEL_ID+"|"+p;
+    let v = await vecCache.get(key);
+    if(!v){
+      findStatus(`比對收藏照片 ${done+1} / ${photos.length}`, done/photos.length);
+      try{ v = await embed(photoUrl(p)); vecCache.set(key, v); }catch(_){ v=null; }
+    }
+    if(v){ const s=dot(qv,v); if(!best.has(it.id) || s>best.get(it.id)) best.set(it.id,s); }
+    done++;
+  }
+  if(run!==findRun) return;
+  const ranked = scope.filter(it=>best.has(it.id)).map(it=>({it,s:best.get(it.id)})).sort((a,b)=>b.s-a.s).slice(0,6);
+  if(!ranked.length){ findStatus("收藏的照片讀取失敗，請稍後再試。"); return; }
+  const top = ranked[0].s;
+  findStatus(top>=0.55 ? `最像的是 ${numLabel(ranked[0].it)}「${ranked[0].it.name||"未命名"}」` : "沒有找到很像的，可能還沒收錄，或換個角度再拍一張。", null);
+  $("findRes").innerHTML = ranked.map(({it,s},ix)=>{
+    const p=it.photos[0];
+    return `<button class="res ${ix===0&&top>=0.55?"top":""}" data-id="${esc(it.id)}">
+      ${p?`<img src="${esc(photoUrl(p))}" alt="">`:`<span class="noimg"></span>`}
+      <span class="t"><b>${numLabel(it)}　${esc(it.name||"未命名")}${ix===0&&top>=0.55?'<span class="badge">最像</span>':""}</b><small>${esc(it.place||fmtDate(it.date)||"")}</small></span>
+      <span class="pct">${Math.max(0,Math.round(s*100))}%</span></button>`;
+  }).join("");
+}
+$("findRes").addEventListener("click", e=>{ const b=e.target.closest(".res"); if(b) openDetail(b.dataset.id); });
+
 /* ---------- boot ---------- */
 (async()=>{
   applyStyle(); render();

@@ -127,6 +127,19 @@
   .dnav{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-left:auto;margin-right:6px}
   .navb{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:none;cursor:pointer;font-size:20px;line-height:1;color:var(--ink);display:flex;align-items:center;justify-content:center;padding:0 0 2px}
   .navb:hover{border-color:var(--ink)}
+  .find-q{display:flex;gap:14px;align-items:center;margin:8px 0 14px}
+  .find-q img{width:84px;height:84px;object-fit:cover;border-radius:6px;background:var(--surface);flex:0 0 auto}
+  .find-status{font-size:14px}
+  .find-bar{height:3px;background:var(--line);border-radius:3px;margin-top:8px;overflow:hidden;width:180px;max-width:100%}
+  .find-bar div{height:100%;width:0;background:var(--accent);transition:width .2s}
+  .res{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--line);cursor:pointer;width:100%;background:none;border-left:none;border-right:none;border-bottom:none;text-align:left}
+  .res img,.res .noimg{width:60px;height:60px;object-fit:cover;border-radius:4px;background:var(--surface);flex:0 0 auto}
+  .res .t{flex:1;min-width:0}
+  .res .t b{font-weight:500;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .res .t small{color:var(--muted);font-size:12px}
+  .res .pct{font-size:13px;color:var(--muted);white-space:nowrap}
+  .res.top .pct{color:var(--accent);font-weight:500}
+  .res .badge{font-size:10px;border:1px solid var(--accent);color:var(--accent);border-radius:999px;padding:0 6px;margin-left:6px;vertical-align:middle}
   .d-title{font-family:var(--head);font-weight:var(--hw);font-size:24px;margin:18px 0 2px;line-height:1.3}
   .d-sub{color:var(--muted);font-size:13px}
   .fields{display:grid;grid-template-columns:repeat(2,1fr);gap:14px 20px;margin:20px 0 0}
@@ -144,7 +157,7 @@
       <p id="siteSub" class="hidden"></p>
       <div class="count" id="count"></div>
     </div>
-    <div class="hbtns"><button class="ghost hidden" id="styleBtn">外觀</button><button class="ghost" id="authBtn">登入</button></div>
+    <div class="hbtns"><button class="ghost" id="findBtn">拍照找</button><button class="ghost hidden" id="styleBtn">外觀</button><button class="ghost" id="authBtn">登入</button></div>
   </header>
 
   <div class="bar">
@@ -260,6 +273,17 @@
       <button type="button" class="btn small primary" id="mgrAdd">新增</button>
     </div>
     <div id="mgrErr" class="err hidden"></div>
+  </div>
+</div>
+
+<!-- Photo search -->
+<input id="findFile" type="file" accept="image/*" class="hidden">
+<div id="findOv" class="overlay hidden">
+  <div class="sheet">
+    <div class="sheet-h"><h2>拍照找編號</h2><button type="button" class="x" data-close="findOv">×</button></div>
+    <div class="find-q"><img id="findImg" alt=""><div><div id="findScope" class="hint" style="margin:0 0 4px"></div><div id="findStatus" class="find-status"></div><div class="find-bar hidden" id="findBarWrap"><div id="findBar"></div></div></div></div>
+    <div id="findRes"></div>
+    <div class="btns"><button class="btn" data-close="findOv">關閉</button><button class="btn primary" id="findAgain">再拍一張</button></div>
   </div>
 </div>
 
