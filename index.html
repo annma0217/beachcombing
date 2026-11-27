@@ -140,6 +140,23 @@
   .res .pct{font-size:13px;color:var(--muted);white-space:nowrap}
   .res.top .pct{color:var(--accent);font-weight:500}
   .res .badge{font-size:10px;border:1px solid var(--accent);color:var(--accent);border-radius:999px;padding:0 6px;margin-left:6px;vertical-align:middle}
+  .cam{position:fixed;inset:0;background:#000;z-index:20;color:#fff;overflow:hidden}
+  .cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  .cam-guide{position:absolute;left:50%;top:44%;width:72vmin;height:72vmin;transform:translate(-50%,-50%);border:2px solid rgba(255,255,255,.9);border-radius:18px;box-shadow:0 0 0 200vmax rgba(0,0,0,.38);transition:border-color .25s}
+  .cam-guide.hit{border-color:#7ee2a8}
+  .cam-top{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:calc(env(safe-area-inset-top) + 14px) 16px 10px;font-size:13px;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+  .cam-top button{background:rgba(0,0,0,.45);color:#fff;border:none;width:40px;height:40px;border-radius:50%;font-size:24px;line-height:1;cursor:pointer}
+  .cam-bottom{position:absolute;left:0;right:0;bottom:0;padding:0 16px calc(env(safe-area-inset-bottom) + 18px);display:flex;flex-direction:column;align-items:center;gap:8px}
+  .cam-card{width:100%;max-width:440px;background:rgba(255,255,255,.95);color:#1d1d1b;border:none;border-radius:16px;padding:14px 16px;text-align:left;cursor:pointer;font:inherit;min-height:64px}
+  .cam-card .num{font-size:12px;color:#8a8a85;letter-spacing:.04em}
+  .cam-card .nm{font-size:20px;font-weight:500;line-height:1.3}
+  .cam-card .row2{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+  .cam-card .pct{font-size:13px;color:#8a8a85;white-space:nowrap}
+  .cam-card .open{font-size:12px;color:#8a8a85;margin-top:2px}
+  .cam-card .find-bar{background:#e8e8e4}
+  .cam-alt{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;font-size:12px}
+  .cam-alt button{background:rgba(0,0,0,.5);color:#fff;border:none;border-radius:999px;padding:5px 12px;font:inherit;font-size:12px;cursor:pointer}
+  .cam-link{background:none;border:none;color:rgba(255,255,255,.85);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer;padding:4px}
   .d-title{font-family:var(--head);font-weight:var(--hw);font-size:24px;margin:18px 0 2px;line-height:1.3}
   .d-sub{color:var(--muted);font-size:13px}
   .fields{display:grid;grid-template-columns:repeat(2,1fr);gap:14px 20px;margin:20px 0 0}
@@ -284,6 +301,18 @@
     <div class="find-q"><img id="findImg" alt=""><div><div id="findScope" class="hint" style="margin:0 0 4px"></div><div id="findStatus" class="find-status"></div><div class="find-bar hidden" id="findBarWrap"><div id="findBar"></div></div></div></div>
     <div id="findRes"></div>
     <div class="btns"><button class="btn" data-close="findOv">關閉</button><button class="btn primary" id="findAgain">再拍一張</button></div>
+  </div>
+</div>
+
+<!-- Live camera -->
+<div id="camOv" class="cam hidden">
+  <video id="camVideo" playsinline muted autoplay></video>
+  <div class="cam-guide" id="camGuide"></div>
+  <div class="cam-top"><span id="camScope"></span><button type="button" id="camClose" aria-label="關閉">×</button></div>
+  <div class="cam-bottom">
+    <button type="button" class="cam-card" id="camCard"><div id="camStatus">開啟相機中…</div><div class="find-bar hidden" id="camBarWrap"><div id="camBar"></div></div></button>
+    <div id="camAlt" class="cam-alt"></div>
+    <button type="button" id="camAlbum" class="cam-link">改用相簿裡的照片</button>
   </div>
 </div>
 

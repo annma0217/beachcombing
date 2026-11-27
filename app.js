@@ -407,7 +407,9 @@ function loadModel(){
   return modelLoading;
 }
 async function embed(src){
-  const img = src instanceof Blob ? await tjs.RawImage.fromBlob(src) : await tjs.RawImage.fromURL(src);
+  return embedImage(src instanceof Blob ? await tjs.RawImage.fromBlob(src) : await tjs.RawImage.fromURL(src));
+}
+async function embedImage(img){
   const out = await vModel(await vProc(img));
   let v;
   if(out.pooler_output) v = Array.from(out.pooler_output.data);
@@ -430,13 +432,124 @@ const vecCache = (()=>{
   };
 })();
 
+// fingerprints for every photo in scope (cached in this browser)
+async function getVectors(scope, alive, onStatus){
+  const photos = scope.flatMap(it=>it.photos.slice(0,6).map(p=>({it,p})));
+  const out=[]; let done=0;
+  for(const {it,p} of photos){
+    if(!alive()) return null;
+    const key = MODEL_ID+"|"+p;
+    let v = await vecCache.get(key);
+    if(!v){
+      onStatus(done, photos.length);
+      try{ v = await embed(photoUrl(p)); vecCache.set(key, v); }catch(_){ v=null; }
+    }
+    if(v) out.push({it,v});
+    done++;
+  }
+  return out;
+}
+function rank(qv, vecs){
+  const best=new Map();
+  for(const {it,v} of vecs){ const s=dot(qv,v), b=best.get(it.id); if(!b||s>b.s) best.set(it.id,{it,s}); }
+  return [...best.values()].sort((a,b)=>b.s-a.s);
+}
+function scopeLabel(){ return tab==="__all" ? "比對全部收藏" : tab==="" ? "比對「未分類」" : `比對「${catById(tab)?.name||""}」`; }
+
+/* ---------- live camera ---------- */
+const MATCH = 0.55;
+let camRun=0, camStream=null, camTopId=null;
+function camStatusSet(html, frac){
+  $("camStatus").innerHTML=html;
+  $("camBarWrap").classList.toggle("hidden", frac==null);
+  if(frac!=null) $("camBar").style.width=Math.round(frac*100)+"%";
+}
+function stopCam(){
+  camRun++;
+  if(camStream){ camStream.getTracks().forEach(t=>t.stop()); camStream=null; }
+  $("camVideo").srcObject=null;
+  $("camOv").classList.add("hidden"); document.body.style.overflow="";
+}
+$("camClose").addEventListener("click", stopCam);
+$("camAlbum").addEventListener("click", ()=>{ stopCam(); $("findFile").click(); });
+document.addEventListener("visibilitychange", ()=>{ if(document.hidden && camStream) stopCam(); });
+$("camCard").addEventListener("click", ()=>{ if(camTopId){ const id=camTopId; stopCam(); openDetail(id); } });
+$("camAlt").addEventListener("click", e=>{ const b=e.target.closest("[data-id]"); if(b){ stopCam(); openDetail(b.dataset.id); } });
+
+async function startCam(){
+  const run=++camRun; camTopId=null;
+  $("camAlt").innerHTML=""; $("camGuide").classList.remove("hit");
+  $("camScope").textContent = scopeLabel();
+  $("camOv").classList.remove("hidden"); document.body.style.overflow="hidden";
+  const scope = items.filter(i=>(tab==="__all"||i.categoryId===tab) && (i.photos||[]).length);
+  if(!scope.length){ camStatusSet("這裡還沒有附照片的收藏可以比對。"); }
+  if(!navigator.mediaDevices?.getUserMedia){ camStatusSet("這個瀏覽器不能開相機，請改用相簿照片。"); return; }
+  try{
+    camStream = await navigator.mediaDevices.getUserMedia({ audio:false, video:{ facingMode:{ideal:"environment"}, width:{ideal:1280}, height:{ideal:1280} } });
+  }catch(err){
+    camStatusSet(err.name==="NotAllowedError" ? "沒有相機權限。請在瀏覽器設定允許這個網站使用相機，或改用相簿照片。" : "相機開不起來："+esc(errMsg(err)));
+    return;
+  }
+  if(run!==camRun){ camStream.getTracks().forEach(t=>t.stop()); return; }
+  const video=$("camVideo"); video.srcObject=camStream; try{ await video.play(); }catch(_){}
+  if(!scope.length) return;
+
+  const loaded={};
+  onModelProgress = p => {
+    if(run!==camRun || p.status!=="progress" || !p.total) return;
+    loaded[p.file]={l:p.loaded,t:p.total};
+    const all=Object.values(loaded), l=all.reduce((a,b)=>a+b.l,0), t=all.reduce((a,b)=>a+b.t,0);
+    camStatusSet(`第一次使用，正在下載辨識模型（${(t/1048576).toFixed(0)} MB）…`, l/t);
+  };
+  camStatusSet("準備辨識模型…");
+  try{ await loadModel(); }catch(err){ if(run===camRun) camStatusSet("辨識模型載入失敗，請確認網路後再試。"); return; }
+  const vecs = await getVectors(scope, ()=>run===camRun, (d,t)=>camStatusSet(`第一次比對，正在記住收藏照片 ${d+1} / ${t}`, d/t));
+  if(!vecs || run!==camRun) return;
+  if(!vecs.length){ camStatusSet("收藏的照片讀取失敗，請稍後再試。"); return; }
+  camStatusSet("把物品放進框框裡");
+
+  const canvas=document.createElement("canvas"); canvas.width=canvas.height=256;
+  const ctx=canvas.getContext("2d");
+  const ema=new Map();
+  while(run===camRun){
+    if(video.readyState>=2 && video.videoWidth){
+      // crop the guide square out of the (object-fit: cover) video
+      const vw=video.clientWidth, vh=video.clientHeight, w=video.videoWidth, h=video.videoHeight;
+      const g=$("camGuide").getBoundingClientRect(), vr=video.getBoundingClientRect();
+      const scale=Math.max(vw/w, vh/h), offX=(vw-w*scale)/2, offY=(vh-h*scale)/2;
+      const sx=(g.left-vr.left-offX)/scale, sy=(g.top-vr.top-offY)/scale, ss=g.width/scale;
+      ctx.drawImage(video, sx, sy, ss, ss, 0, 0, 256, 256);
+      try{
+        const qv = await embedImage(tjs.RawImage.fromCanvas(canvas));
+        if(run!==camRun) break;
+        for(const r of rank(qv, vecs)) ema.set(r.it.id, {it:r.it, s: ema.has(r.it.id) ? ema.get(r.it.id).s*0.55 + r.s*0.45 : r.s});
+        const list=[...ema.values()].sort((a,b)=>b.s-a.s), top=list[0];
+        const sure = top && top.s>=MATCH;
+        $("camGuide").classList.toggle("hit", !!sure);
+        if(sure){
+          camTopId=top.it.id;
+          camStatusSet(`<div class="num">${numLabel(top.it)}${top.it.place?" · "+esc(top.it.place):""}</div>
+            <div class="row2"><span class="nm">${esc(top.it.name||"未命名")}</span><span class="pct">相似度 ${Math.round(top.s*100)}%</span></div>
+            <div class="open">點這裡打開 ›</div>`);
+          $("camAlt").innerHTML = list.slice(1,3).filter(x=>x.s>=MATCH-0.1)
+            .map(x=>`<button data-id="${esc(x.it.id)}">也可能是 ${numLabel(x.it)} ${esc(x.it.name||"")}</button>`).join("");
+        }else{
+          camTopId=null; $("camAlt").innerHTML="";
+          camStatusSet(top ? `還認不出來，靠近一點、換個角度試試<div class="open">目前最接近：${numLabel(top.it)} ${esc(top.it.name||"")}（${Math.round(top.s*100)}%）</div>` : "把物品放進框框裡");
+        }
+      }catch(err){ console.warn(err); }
+    }
+    await new Promise(r=>setTimeout(r,250));
+  }
+}
+
 let findRun=0, findUrl=null;
 function findStatus(t, frac){
   $("findStatus").textContent=t;
   $("findBarWrap").classList.toggle("hidden", frac==null);
   if(frac!=null) $("findBar").style.width=Math.round(frac*100)+"%";
 }
-$("findBtn").addEventListener("click", ()=>$("findFile").click());
+$("findBtn").addEventListener("click", startCam);
 $("findAgain").addEventListener("click", ()=>$("findFile").click());
 $("findFile").addEventListener("change", e=>{ const f=e.target.files[0]; e.target.value=""; if(f) runFind(f); });
 document.querySelectorAll('[data-close="findOv"]').forEach(b=>b.addEventListener("click", ()=>{ findRun++; }));
@@ -468,21 +581,9 @@ async function runFind(file){
   try{ findStatus("分析你拍的照片…", null); qv = await embed(await shrink(file)); }
   catch(err){ findStatus("這張照片讀不出來，換一張試試。（"+errMsg(err)+"）"); return; }
 
-  const photos = scope.flatMap(it=>it.photos.slice(0,6).map(p=>({it,p})));
-  const best = new Map(); let done=0;
-  for(const {it,p} of photos){
-    if(run!==findRun) return;
-    const key = MODEL_ID+"|"+p;
-    let v = await vecCache.get(key);
-    if(!v){
-      findStatus(`比對收藏照片 ${done+1} / ${photos.length}`, done/photos.length);
-      try{ v = await embed(photoUrl(p)); vecCache.set(key, v); }catch(_){ v=null; }
-    }
-    if(v){ const s=dot(qv,v); if(!best.has(it.id) || s>best.get(it.id)) best.set(it.id,s); }
-    done++;
-  }
-  if(run!==findRun) return;
-  const ranked = scope.filter(it=>best.has(it.id)).map(it=>({it,s:best.get(it.id)})).sort((a,b)=>b.s-a.s).slice(0,6);
+  const vecs = await getVectors(scope, ()=>run===findRun, (d,t)=>findStatus(`比對收藏照片 ${d+1} / ${t}`, d/t));
+  if(!vecs || run!==findRun) return;
+  const ranked = rank(qv, vecs).slice(0,6);
   if(!ranked.length){ findStatus("收藏的照片讀取失敗，請稍後再試。"); return; }
   const top = ranked[0].s;
   findStatus(top>=0.55 ? `最像的是 ${numLabel(ranked[0].it)}「${ranked[0].it.name||"未命名"}」` : "沒有找到很像的，可能還沒收錄，或換個角度再拍一張。", null);
