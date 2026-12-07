@@ -106,7 +106,7 @@ function render(){
     + (canWrite?`<button class="tab manage" id="manageBtn">${cats.length?"編輯分類":"＋ 建立分類"}</button>`:"");
 
   let list=items.filter(i=>tab==="__all"||i.categoryId===tab);
-  if(q) list=list.filter(i=>[i.name,i.place,i.kind,i.notes,catById(i.categoryId)?.name,numLabel(i),(i.tags||[]).join(" ")].join(" ").toLowerCase().includes(q));
+  if(q) list=list.filter(i=>[i.name,i.place,i.kind,i.notes,i.date?"":"不詳",catById(i.categoryId)?.name,numLabel(i),(i.tags||[]).join(" ")].join(" ").toLowerCase().includes(q));
   list.sort((a,b)=>{
     if(sort==="name") return (a.name||"").localeCompare(b.name||"","zh-Hant");
     if(sort==="size") return (Number(b.l)||0)-(Number(a.l)||0);
@@ -120,7 +120,7 @@ function render(){
     return `<article class="item" data-id="${esc(i.id)}">
       <div class="photo">${p?`<img loading="lazy" src="${esc(photoUrl(p))}" alt="${esc(i.name)}">`:`<span class="none">無照片</span>`}</div>
       <div class="cap"><h3>${showDot&&c?`<span class="dot" style="background:${esc(c.color)}"></span>`:""}${esc(i.name||"未命名")}</h3>
-      <small><span>${numLabel(i)}</span><span>${esc(i.place||fmtDate(i.date))}</span></small></div>
+      <small><span>${numLabel(i)}</span><span>${esc(i.place||fmtDate(i.date)||"日期不詳")}</span></small></div>
     </article>`;
   }).join("");
   const e=$("empty"); e.classList.toggle("hidden", !(sb&&list.length===0));
@@ -247,7 +247,7 @@ function openDetail(id){
   const pos=viewIds.indexOf(id), total=viewIds.length;
   const nav = total>1 && pos>=0 ? `<div class="dnav"><button class="navb" data-step="-1" aria-label="上一件">‹</button><span>${pos+1} / ${total}</span><button class="navb" data-step="1" aria-label="下一件">›</button></div>` : "";
   const c=catById(i.categoryId), photos=i.photos||[];
-  const rows=[["分類",c?.name||"未分類"],["撿拾日期",fmtDate(i.date)||"無"],["地點",i.place],["種類／材質",i.kind],
+  const rows=[["分類",c?.name||"未分類"],["撿拾日期",fmtDate(i.date)||"不詳"],["地點",i.place],["種類／材質",i.kind],
     ["尺寸",sizeOf(i)?sizeOf(i)+" cm":""],["重量",i.weight!==""&&i.weight!=null?i.weight+" g":""]].filter(r=>r[1]);
   $("det").innerHTML=`
     <div class="sheet-h"><span class="d-sub">${numLabel(i)}</span>${nav}<button class="x" data-close="detOv">×</button></div>
