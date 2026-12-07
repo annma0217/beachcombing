@@ -125,7 +125,7 @@ function render(){
   $("grid").innerHTML=list.map(i=>{
     const p=(i.photos||[])[0], c=catById(i.categoryId);
     return `<article class="item" data-id="${esc(i.id)}">
-      <div class="photo">${p?`<img loading="lazy" src="${esc(photoUrl(p))}" alt="${esc(i.name)}">`:`<span class="none">NO IMAGE</span>`}</div>
+      <div class="photo">${p?`<img loading="lazy" src="${esc(photoUrl(p))}" alt="${esc(i.name)}">`:`<span class="none">尚無照片</span>`}</div>
       <div class="cap"><div class="cap-no"><span>No.<b>${String(i.num).padStart(3,"0")}</b></span>${showDot?`<span class="cat">${esc(c?.name||"未分類")}</span>`:""}</div>
       <h3>${esc(i.name||"未命名")}</h3>
       <small>${esc([i.place, fmtDate(i.date)||"日期不詳"].filter(Boolean).join(" · "))}</small></div>
@@ -264,7 +264,7 @@ function openDetail(id){
     <div class="d-title">${esc(i.name||"未命名")}</div>
     <dl class="fields">${rows.map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
     ${(i.tags||[]).length?`<div class="tags">${i.tags.map(t=>`<span>#${esc(t)}</span>`).join("")}</div>`:""}
-    ${i.notes?`<div class="notes"><div style="font-size:11px;color:var(--muted);letter-spacing:.06em;margin-bottom:4px">備註</div>${esc(i.notes)}</div>`:""}
+    ${i.notes?`<div class="notes"><div class="notes-h">備註</div>${esc(i.notes)}</div>`:""}
     ${canWrite?`<div class="btns"><button class="btn danger" id="delBtn">刪除</button><button class="btn primary" id="editBtn">編輯</button></div><div id="delBox"></div>`:""}`;
   open("detOv");
   $("det").querySelectorAll("[data-step]").forEach(b=>b.onclick=()=>stepDetail(Number(b.dataset.step)));
@@ -705,7 +705,7 @@ function discover(it, shot){
 let toastTimer=null;
 function showToast(it, isNew){
   const t=$("camToast"), p=(it.photos||[])[0];
-  t.innerHTML = `${p?`<img src="${esc(photoUrl(p))}" alt="">`:""}<div><div class="tk">${isNew?"NEW · 新發現":"再次遇見"}</div><div class="tn">${numLabel(it)}　${esc(it.name||"未命名")}</div></div>`;
+  t.innerHTML = `${p?`<img src="${esc(photoUrl(p))}" alt="">`:""}<div><div class="tk">${isNew?"新發現":"再次遇見"}</div><div class="tn">${numLabel(it)}　${esc(it.name||"未命名")}</div></div>`;
   t.dataset.id=it.id;
   t.classList.remove("show"); void t.offsetWidth; t.classList.add("show");
   clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove("show"), 2600);
@@ -741,7 +741,7 @@ function camRenderLoop(){
   };
   requestAnimationFrame(step);
 }
-const easeBack = x => { const c1=1.70158, c3=c1+1; return 1 + c3*Math.pow(x-1,3) + c1*Math.pow(x-1,2); };
+const easeOut = x => 1 - Math.pow(1-x, 4);
 function drawTags(){
   const c=$("camOverlay"), dpr=window.devicePixelRatio||1, W=innerWidth, H=innerHeight;
   if(c.width!==Math.round(W*dpr) || c.height!==Math.round(H*dpr)){ c.width=Math.round(W*dpr); c.height=Math.round(H*dpr); }
@@ -755,7 +755,7 @@ function drawTags(){
     t.fade = t.alive ? Math.min(1,t.fade+0.12) : t.fade-0.05;
     if(t.fade<=0){ camTargets.delete(t.it.id); continue; }
     const ax=(t.cur[0]+t.cur[2])/2, ay=(t.cur[1]+t.cur[3])/2;
-    const pop = easeBack(Math.min(1,(now-t.born)/380));
+    const pop = 0.94 + 0.06*easeOut(Math.min(1,(now-t.born)/320));
     // name tag
     g.font='600 16px "Chiron Sung HK", "Noto Serif TC", serif';
     const name=t.it.name||"未命名", numT=numLabel(t.it);
@@ -765,11 +765,10 @@ function drawTags(){
     let cx=Math.max(8,Math.min(W-cw-8, ax-cw/2)), cy=Math.max(70, ay-chh-34);
     for(const r of placed){ if(cx<r.x+r.w && cx+cw>r.x && cy<r.y+r.h+6 && cy+chh+6>r.y) cy=r.y+r.h+8; }
     placed.push({x:cx,y:cy,w:cw,h:chh});
-    g.save(); g.globalAlpha=Math.max(0,t.fade);
-    // anchor dot with soft pulse
-    const pulse=(Math.sin(now/260)+1)/2;
-    g.strokeStyle=`rgba(255,255,255,${0.35+0.35*pulse})`; g.lineWidth=2;
-    g.beginPath(); g.arc(ax,ay,10+4*pulse,0,Math.PI*2); g.stroke();
+    g.save(); g.globalAlpha=Math.max(0,t.fade)*easeOut(Math.min(1,(now-t.born)/320));
+    // anchor dot
+    g.strokeStyle="rgba(255,255,255,.55)"; g.lineWidth=1.5;
+    g.beginPath(); g.arc(ax,ay,12,0,Math.PI*2); g.stroke();
     g.fillStyle="#fff"; g.beginPath(); g.arc(ax,ay,5,0,Math.PI*2); g.fill();
     g.strokeStyle="rgba(255,255,255,.9)"; g.lineWidth=1.5;
     g.beginPath(); g.moveTo(ax,ay-6); g.lineTo(Math.max(cx+14,Math.min(cx+cw-14,ax)), cy+chh); g.stroke();
@@ -809,7 +808,7 @@ function renderLog(){
       const r=log[it.id], img=r.shot || ((it.photos||[])[0]?photoUrl(it.photos[0]):"");
       return `<button class="res" data-id="${esc(it.id)}">${img?`<img src="${esc(img)}" alt="">`:`<span class="noimg"></span>`}
         <span class="t"><b>${numLabel(it)}　${esc(it.name||"未命名")}</b><small>首次發現 ${when(r.first)}${r.count>1?` · 遇見 ${r.count} 次`:""}</small></span></button>`;
-    }).join("") : `<p class="hint" style="padding:20px 0;text-align:center">還沒有發現任何一件。打開「拍照找」，把鏡頭對著收藏吧！</p>`;
+    }).join("") : `<p class="hint" style="padding:20px 0;text-align:center">還沒有發現任何一件。打開「鏡頭辨識」，把鏡頭對著收藏。</p>`;
   } else {
     $("logBody").innerHTML = `<div class="zukan">${items.slice().sort((a,b)=>a.num-b.num).map(it=>{
       const got=!!log[it.id], p=(it.photos||[])[0];
