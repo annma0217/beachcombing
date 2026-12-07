@@ -1,7 +1,8 @@
 /* 拾物圖鑑 — Supabase 版 */
-const CAT_COLORS = ["#c9a27a","#8fae8b","#d98e7a","#7fa3c2","#d1bc5f","#a68fc4","#c88ba6","#9a9a90"];
-const ACCENTS = ["#222222","#8c5a3c","#3f6e74","#5b7553","#a8483a","#4a5a8a"];
-const DEFAULT_STYLE = {title:"拾物圖鑑", sub:"", theme:"light", font:"sans", accent:"#222222", ratio:"1/1", cols:"2", captions:true, dots:true};
+const CAT_COLORS = ["#b5845a","#7d9473","#c47a62","#6f8fa6","#c2a24e","#8e7aa8","#b07a90","#8d8a7c"];
+const ACCENTS = ["#a5522f","#3d6b73","#5d7146","#2b2620","#b0812f","#6b4a6e"];
+const DEFAULT_STYLE = {v:2, title:"拾物圖鑑", sub:"", theme:"paper", font:"kai", accent:"#a5522f", ratio:"auto", cols:"2", captions:true, dots:true};
+const icon = n => `<svg class="ic"><use href="#i-${n}"/></svg>`;
 const BUCKET = "photos";
 
 const cfg = window.SITE_CONFIG || {};
@@ -42,7 +43,9 @@ async function loadAll(){
   const c = get("categories");
   cats = Array.isArray(c?.list) ? c.list.filter(x=>x&&x.id&&x.name) : [];
   const s = get("style");
-  style = {...DEFAULT_STYLE, ...(s&&typeof s==="object"?s:{})};
+  const saved = s&&typeof s==="object" ? s : {};
+  style = saved.v===2 ? {...DEFAULT_STYLE, ...saved}
+        : {...DEFAULT_STYLE, ...Object.fromEntries(["title","sub","cols","captions","dots"].filter(k=>k in saved).map(k=>[k,saved[k]]))};
   items.forEach(i=>{ if(i.categoryId && !catById(i.categoryId)) i.categoryId=""; });
   applyStyle(); render();
 }
@@ -54,12 +57,14 @@ async function saveSetting(key, value){
 /* ---------- appearance ---------- */
 function applyStyle(){
   const s=style, html=document.documentElement;
-  html.dataset.theme = ["light","warm","dark"].includes(s.theme)?s.theme:"light";
-  html.dataset.font = ["sans","serif","kai"].includes(s.font)?s.font:"sans";
-  let accent = /^#[0-9a-f]{6}$/i.test(s.accent)?s.accent:"#222222";
-  if(html.dataset.theme==="dark" && accent==="#222222") accent="#ededea";
+  html.dataset.theme = ["paper","white","night"].includes(s.theme)?s.theme:"paper";
+  html.dataset.font = ["kai","serif","sans"].includes(s.font)?s.font:"kai";
+  let accent = /^#[0-9a-f]{6}$/i.test(s.accent)?s.accent:"#a5522f";
+  if(html.dataset.theme==="night" && accent==="#2b2620") accent="#e9e2d4";
   html.style.setProperty("--accent", accent);
-  html.style.setProperty("--ratio", ["1/1","4/5","3/4","4/3"].includes(s.ratio)?s.ratio:"1/1");
+  const ratio = ["auto","1/1","4/5","4/3"].includes(s.ratio)?s.ratio:"auto";
+  html.style.setProperty("--ratio", ratio==="auto"?"1/1":ratio);
+  html.classList.toggle("masonry", ratio==="auto");
   html.style.setProperty("--cols", ["1","2","3"].includes(String(s.cols))?s.cols:"2");
   html.classList.toggle("nocap", s.captions===false);
   $("siteTitle").textContent = s.title || DEFAULT_STYLE.title;
@@ -95,7 +100,7 @@ $("resetStyle").addEventListener("click", ()=>{ setStyle({...DEFAULT_STYLE}); $(
 function render(){
   const q=$("q").value.trim().toLowerCase(), sort=$("sort").value;
   const places=new Set(items.map(i=>(i.place||"").trim()).filter(Boolean)).size;
-  $("count").textContent = items.length ? `${items.length} 件${places?` · ${places} 個地點`:""}` : "";
+  $("count").innerHTML = items.length ? `共 <b>${items.length}</b> 件${places?`，撿自 <b>${places}</b> 處海岸`:""}` : "";
   const count=id=>items.filter(i=>i.categoryId===id).length, uncat=count("");
   if(tab!=="__all" && tab!=="" && !catById(tab)) tab="__all";
   if(tab==="" && !uncat) tab="__all";
@@ -118,13 +123,14 @@ function render(){
   $("grid").innerHTML=list.map(i=>{
     const p=(i.photos||[])[0], c=catById(i.categoryId);
     return `<article class="item" data-id="${esc(i.id)}">
-      <div class="photo">${p?`<img loading="lazy" src="${esc(photoUrl(p))}" alt="${esc(i.name)}">`:`<span class="none">無照片</span>`}</div>
-      <div class="cap"><h3>${showDot&&c?`<span class="dot" style="background:${esc(c.color)}"></span>`:""}${esc(i.name||"未命名")}</h3>
-      <small><span>${numLabel(i)}</span><span>${esc(i.place||fmtDate(i.date)||"日期不詳")}</span></small></div>
+      <div class="photo">${p?`<img loading="lazy" src="${esc(photoUrl(p))}" alt="${esc(i.name)}">`:`<span class="none">（還沒有照片）</span>`}</div>
+      <div class="cap"><div class="cap-no">No.<b>${String(i.num).padStart(3,"0")}</b>${showDot&&c?`<span class="dot" style="background:${esc(c.color)}" title="${esc(c.name)}"></span>`:""}</div>
+      <h3>${esc(i.name||"未命名")}</h3>
+      <small>${esc([i.place, fmtDate(i.date)||"日期不詳"].filter(Boolean).join(" · "))}</small></div>
     </article>`;
   }).join("");
   const e=$("empty"); e.classList.toggle("hidden", !(sb&&list.length===0));
-  e.textContent = items.length ? "這裡還沒有東西。" : (canWrite ? "還沒有收藏。按右下角 ＋ 新增第一件。" : "還沒有收藏。");
+  e.innerHTML = items.length ? "這一頁還是空白的。" : (canWrite ? "還沒撿到東西。<br>去海邊走走，回來按右下角「撿回一件」。" : "筆記本還是空白的。");
   const uniq=f=>[...new Set(items.map(f).filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join("");
   $("placeList").innerHTML=uniq(i=>i.place); $("kindList").innerHTML=uniq(i=>i.kind);
   if(!$("mgrOv").classList.contains("hidden") && !(document.activeElement?.tagName==="INPUT" && $("mgrList").contains(document.activeElement))) renderMgr();
@@ -146,7 +152,7 @@ function close(id){ $(id).classList.add("hidden"); if([...document.querySelector
 /* ---------- auth ---------- */
 function setAuthUI(session){
   canWrite = !!session;
-  $("authBtn").textContent = session ? "登出" : "登入";
+  $("authTxt").textContent = session ? "登出" : "登入";
   $("styleBtn").classList.toggle("hidden", !canWrite);
   $("fab").classList.toggle("hidden", !canWrite);
   render();
@@ -245,12 +251,12 @@ function openDetail(id){
   const i=items.find(x=>x.id===id); if(!i) return;
   currentId=id;
   const pos=viewIds.indexOf(id), total=viewIds.length;
-  const nav = total>1 && pos>=0 ? `<div class="dnav"><button class="navb" data-step="-1" aria-label="上一件">‹</button><span>${pos+1} / ${total}</span><button class="navb" data-step="1" aria-label="下一件">›</button></div>` : "";
+  const nav = total>1 && pos>=0 ? `<div class="dnav"><button class="navb" data-step="-1" aria-label="上一件">${icon("left")}</button><span>${pos+1} / ${total}</span><button class="navb" data-step="1" aria-label="下一件">${icon("right")}</button></div>` : "";
   const c=catById(i.categoryId), photos=i.photos||[];
   const rows=[["分類",c?.name||"未分類"],["撿拾日期",fmtDate(i.date)||"不詳"],["地點",i.place],["種類／材質",i.kind],
     ["尺寸",sizeOf(i)?sizeOf(i)+" cm":""],["重量",i.weight!==""&&i.weight!=null?i.weight+" g":""]].filter(r=>r[1]);
   $("det").innerHTML=`
-    <div class="sheet-h"><span class="d-sub">${numLabel(i)}</span>${nav}<button class="x" data-close="detOv">×</button></div>
+    <div class="sheet-h"><span class="entry-no">No.<b>${String(i.num).padStart(3,"0")}</b></span>${nav}<button class="x" data-close="detOv" aria-label="關閉">${icon("x")}</button></div>
     ${photos.length?`<div class="hero" id="hero">${photos.map(p=>`<img src="${esc(photoUrl(p))}" alt="">`).join("")}</div>
       ${photos.length>1?`<div class="dots" id="dots">1 / ${photos.length}</div>`:""}`:""}
     <div class="d-title">${esc(i.name||"未命名")}</div>
@@ -297,7 +303,8 @@ $("newCatName").addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventD
 let addedThisForm=[];
 function openForm(item){
   editing=item||null; addedThisForm=[];
-  $("formTitle").textContent=item?`編輯 ${numLabel(item)}`:"新增";
+  $("formTitle").textContent=item?`修改 ${numLabel(item)}`:"撿回一件";
+  $("saveBtn").textContent=item?"儲存修改":"記下來";
   formCat=item?item.categoryId:(tab!=="__all"?tab:"");
   $("fName").value=item?.name||"";
   const noDate = !!item && !item.date;
@@ -316,9 +323,9 @@ function openForm(item){
 }
 function renderPhotos(){
   $("photos").innerHTML=formPhotos.map((p,ix)=>`<div class="ph"><img src="${esc(photoUrl(p))}" alt="">
-      <button type="button" data-rm="${ix}" aria-label="移除">×</button>${ix===0?'<span class="cover">封面</span>':""}</div>`).join("")
+      <button type="button" data-rm="${ix}" aria-label="移除">${icon("x")}</button>${ix===0?'<span class="cover">封面</span>':""}</div>`).join("")
     + Array.from({length:uploading},()=>`<div class="ph loading">上傳中</div>`).join("")
-    + `<button type="button" class="addph" id="addPh" aria-label="加照片">＋</button>`;
+    + `<button type="button" class="addph" id="addPh" aria-label="加照片">${icon("plus")}加照片</button>`;
 }
 $("photos").addEventListener("click", e=>{
   const rm=e.target.closest("[data-rm]");
@@ -748,9 +755,9 @@ function drawTags(){
     const ax=(t.cur[0]+t.cur[2])/2, ay=(t.cur[1]+t.cur[3])/2;
     const pop = easeBack(Math.min(1,(now-t.born)/380));
     // name tag
-    g.font='500 15px "Noto Sans TC", system-ui, sans-serif';
+    g.font='17px "LXGW WenKai TC", serif';
     const name=t.it.name||"未命名", numT=numLabel(t.it);
-    const tw=g.measureText(name).width; g.font='11px "Noto Sans TC", system-ui, sans-serif';
+    const tw=g.measureText(name).width; g.font='11px "IBM Plex Mono", monospace';
     const nw=g.measureText(numT).width;
     const im=thumbOf(t.it), th=36, cw=Math.max(tw,nw)+ (im?th+26:22), chh=48;
     let cx=Math.max(8,Math.min(W-cw-8, ax-cw/2)), cy=Math.max(70, ay-chh-34);
@@ -766,19 +773,20 @@ function drawTags(){
     g.beginPath(); g.moveTo(ax,ay-6); g.lineTo(Math.max(cx+14,Math.min(cx+cw-14,ax)), cy+chh); g.stroke();
     g.translate(ax, cy+chh); g.scale(pop,pop); g.translate(-ax, -(cy+chh));
     g.shadowColor="rgba(0,0,0,.25)"; g.shadowBlur=12; g.shadowOffsetY=3;
-    g.fillStyle="rgba(255,255,255,.96)"; g.beginPath(); g.roundRect(cx,cy,cw,chh,chh/2); g.fill();
+    g.fillStyle="#f6f1e7"; g.beginPath(); g.roundRect(cx,cy,cw,chh,3); g.fill();
     g.shadowColor="transparent";
     let tx=cx+14;
     if(im){
-      g.save(); g.beginPath(); g.arc(cx+6+th/2, cy+chh/2, th/2, 0, Math.PI*2); g.clip();
+      g.fillStyle="#fff"; g.fillRect(cx+5, cy+5, th+2, th+2);
+      g.save(); g.beginPath(); g.rect(cx+6, cy+6, th, th); g.clip();
       const s=Math.max(th/im.naturalWidth, th/im.naturalHeight), iw=im.naturalWidth*s, ih=im.naturalHeight*s;
       g.drawImage(im, cx+6+th/2-iw/2, cy+chh/2-ih/2, iw, ih); g.restore();
       tx=cx+th+14;
     }
-    g.fillStyle="#8a8a85"; g.font='11px "Noto Sans TC", system-ui, sans-serif'; g.textBaseline="alphabetic";
+    g.fillStyle="#a5522f"; g.font='11px "IBM Plex Mono", monospace'; g.textBaseline="alphabetic";
     g.fillText(numT, tx, cy+19);
-    g.fillStyle="#1d1d1b"; g.font='500 15px "Noto Sans TC", system-ui, sans-serif';
-    g.fillText(name, tx, cy+37);
+    g.fillStyle="#2b2620"; g.font='17px "LXGW WenKai TC", serif';
+    g.fillText(name, tx, cy+38);
     g.restore();
     if(t.alive) camBoxes.push({id:t.it.id, x:cx, y:cy, w:cw, h:chh}, {id:t.it.id, x:ax-22, y:ay-22, w:44, h:44});
   }
