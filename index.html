@@ -143,6 +143,21 @@
   .cam{position:fixed;inset:0;background:#000;z-index:20;color:#fff;overflow:hidden}
   .cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
   .cam-foot{font-size:12px;color:rgba(255,255,255,.8);text-shadow:0 1px 3px rgba(0,0,0,.6)}
+  .cam-right{display:flex;gap:8px;align-items:center}
+  .cam-pill{background:rgba(0,0,0,.45);color:#fff;border:none;border-radius:999px;padding:9px 14px;font:inherit;font-size:13px;cursor:pointer}
+  .cam-toast{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 140px);transform:translate(-50%,20px) scale(.8);opacity:0;pointer-events:none;
+    display:flex;gap:10px;align-items:center;background:rgba(255,255,255,.97);color:#1d1d1b;border-radius:999px;padding:6px 18px 6px 6px;box-shadow:0 8px 28px rgba(0,0,0,.3);transition:opacity .25s,transform .35s cubic-bezier(.34,1.56,.64,1);white-space:nowrap;max-width:92vw;cursor:pointer}
+  .cam-toast.show{opacity:1;transform:translate(-50%,0) scale(1);pointer-events:auto}
+  .cam-toast img{width:40px;height:40px;border-radius:50%;object-fit:cover}
+  .cam-toast .tk{font-size:11px;color:var(--accent);font-weight:500;letter-spacing:.06em}
+  html[data-theme="dark"] .cam-toast .tk{color:#3f6e74}
+  .cam-toast .tn{font-size:15px;font-weight:500;overflow:hidden;text-overflow:ellipsis}
+  .log-top{font-size:14px;margin-top:6px}
+  .log-top .find-bar{margin-top:6px}
+  .zukan{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:6px}
+  .zk{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10px;color:var(--muted);background:none;border:none;padding:0;cursor:default}
+  .zk.got{cursor:pointer;color:var(--ink)}
+  .zk img,.zk .zq{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;background:var(--surface);display:flex;align-items:center;justify-content:center;font-size:20px;color:var(--muted)}
   .cam-overlay{position:absolute;inset:0;width:100%;height:100%}
   .cam-ctl{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
   .cam-seg{display:flex;background:rgba(0,0,0,.45);border-radius:999px;padding:3px}
@@ -321,12 +336,26 @@
       <div class="cam-seg" id="camModeSeg"><button data-v="multi">多件</button><button data-v="single">單件</button></div>
       <div class="cam-seg" id="camSensSeg" title="靈敏度"><button data-v="low">嚴格</button><button data-v="mid">一般</button><button data-v="high">寬鬆</button></div>
     </div>
-    <button type="button" id="camClose" aria-label="關閉">×</button>
+    <div class="cam-right"><button type="button" id="camLogBtn" class="cam-pill">圖鑑</button><button type="button" id="camClose" aria-label="關閉">×</button></div>
   </div>
+  <div id="camToast" class="cam-toast"></div>
   <div class="cam-bottom">
     <button type="button" class="cam-card" id="camCard"><div id="camStatus">開啟相機中…</div><div class="find-bar hidden" id="camBarWrap"><div id="camBar"></div></div></button>
     <div id="camAlt" class="cam-alt"></div>
     <div class="cam-foot"><span id="camScope"></span> · <button type="button" id="camAlbum" class="cam-link">改用相簿照片</button></div>
+  </div>
+</div>
+
+<!-- Discovery log -->
+<div id="logOv" class="overlay hidden">
+  <div class="sheet">
+    <div class="sheet-h"><h2>發現紀錄</h2><button type="button" class="x" data-close="logOv">×</button></div>
+    <div class="log-top"><span id="logCount"></span><div class="find-bar" style="width:100%"><div id="logBar"></div></div></div>
+    <div class="seg" id="logSeg" style="margin:14px 0 6px"><button data-v="time">依時間</button><button data-v="zukan">圖鑑</button></div>
+    <div id="logBody"></div>
+    <p class="hint" style="margin-top:16px">發現紀錄只存在這台裝置的瀏覽器裡，不會寫入資料庫。</p>
+    <button type="button" class="btn danger" id="logClear" style="width:100%;margin-top:4px">清除發現紀錄</button>
+    <div id="logConfirm"></div>
   </div>
 </div>
 

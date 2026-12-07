@@ -496,7 +496,7 @@ function camStatusSet(html, frac){
   $("camBarWrap").classList.toggle("hidden", frac==null);
   if(frac!=null) $("camBar").style.width=Math.round(frac*100)+"%";
 }
-function clearOverlay(){ const c=$("camOverlay"); c.getContext("2d").clearRect(0,0,c.width,c.height); camBoxes=[]; }
+function clearOverlay(){ const c=$("camOverlay"); c.getContext("2d").clearRect(0,0,c.width,c.height); camBoxes=[]; if(typeof camTargets!=="undefined") camTargets.clear(); }
 function stopCam(){
   camRun++;
   if(camStream){ camStream.getTracks().forEach(t=>t.stop()); camStream=null; }
@@ -518,7 +518,7 @@ document.addEventListener("visibilitychange", ()=>{ if(document.hidden && camStr
 $("camCard").addEventListener("click", ()=>{ if(camMode==="single" && camTopId){ const id=camTopId; stopCam(); openDetail(id); } });
 $("camAlt").addEventListener("click", e=>{ const b=e.target.closest("[data-id]"); if(b){ stopCam(); openDetail(b.dataset.id); } });
 $("camOverlay").addEventListener("click", e=>{
-  const hit = camBoxes.find(b=>e.clientX>=b.x && e.clientX<=b.x+b.w && e.clientY>=b.y-26 && e.clientY<=b.y+b.h);
+  const hit = camBoxes.find(b=>e.clientX>=b.x && e.clientX<=b.x+b.w && e.clientY>=b.y && e.clientY<=b.y+b.h);
   if(hit){ stopCam(); openDetail(hit.id); }
 });
 
@@ -526,6 +526,7 @@ async function startCam(){
   const run=++camRun; camTopId=null;
   setHTML($("camAlt"),""); $("camGuide").classList.remove("hit"); clearOverlay();
   $("camScope").textContent = scopeLabel();
+  camTargets=new Map(); camSession=new Set(); updateLogBtn(); $("camToast").classList.remove("show");
   renderCamControls();
   $("camOv").classList.remove("hidden"); document.body.style.overflow="hidden";
   const scope = items.filter(i=>(tab==="__all"||i.categoryId===tab) && (i.photos||[]).length);
@@ -539,6 +540,7 @@ async function startCam(){
   }
   if(run!==camRun){ camStream.getTracks().forEach(t=>t.stop()); return; }
   const video=$("camVideo"); video.srcObject=camStream; try{ await video.play(); }catch(_){}
+  camRenderLoop();
   if(!scope.length) return;
 
   const loaded={};
@@ -588,6 +590,7 @@ async function startCam(){
         $("camGuide").classList.toggle("hit", !!sure);
         if(sure){
           camTopId=top.it.id;
+          if(!camSession.has(top.it.id)) discover(top.it, snapshot(work));
           camStatusSet(`<div class="num">${numLabel(top.it)}${top.it.place?" · "+esc(top.it.place):""}</div>
             <div class="row2"><span class="nm">${esc(top.it.name||"未命名")}</span><span class="pct">相似度 ${Math.round(top.s*100)}%</span></div>
             <div class="open">點這裡打開 ›</div>`);
@@ -649,39 +652,172 @@ async function startCam(){
           const toScreen = (gx,gy) => [ (cx + gx*14*cw/W - sx0)*scale + vr.left, (cy + gy*14*ch/H - sy0)*scale + vr.top ];
           const [ax,ay]=toScreen(f.x0,f.y0), [bx,by]=toScreen(f.x1+1,f.y1+1);
           const s=seen.get(id);
-          if(s){ s.hits=Math.min(3,s.hits+1); s.miss=0; s.box=s.box.map((v,k)=>v*0.5+[ax,ay,bx,by][k]*0.5); s.score=f.score; }
-          else seen.set(id,{hits:1,miss:0,box:[ax,ay,bx,by],score:f.score});
+          const wbox=[f.x0*14,f.y0*14,(f.x1+1)*14,(f.y1+1)*14];
+          if(s){ s.hits=Math.min(3,s.hits+1); s.miss=0; s.box=[ax,ay,bx,by]; s.score=f.score; s.wbox=wbox; }
+          else seen.set(id,{hits:1,miss:0,box:[ax,ay,bx,by],score:f.score,wbox});
         }
-        drawBoxes(itemList, seen);
+        camUpdate(itemList, seen, work);
       }
     }catch(err){ console.warn(err); await new Promise(r=>setTimeout(r,500)); }
     await new Promise(r=>requestAnimationFrame(r));
   }
 }
-function drawBoxes(itemList, seen){
-  const c=$("camOverlay"), dpr=window.devicePixelRatio||1;
-  if(c.width!==innerWidth*dpr || c.height!==innerHeight*dpr){ c.width=innerWidth*dpr; c.height=innerHeight*dpr; }
-  const g=c.getContext("2d"); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,innerWidth,innerHeight);
-  camBoxes=[];
-  const shown=[...seen.entries()].filter(([,s])=>s.hits>=2).sort((a,b)=>b[1].score-a[1].score);
-  g.font='500 14px "Noto Sans TC", system-ui, sans-serif'; g.textBaseline="middle";
-  for(const [idx,s] of shown){
+/* ---------- LINNÉ-style live tags, discoveries and the discovery log (all kept in this browser only) ---------- */
+const LOG_KEY="shiwu-discoveries-v1";
+function loadLog(){ try{ return JSON.parse(localStorage.getItem(LOG_KEY))||{}; }catch(_){ return {}; } }
+function saveLog(log){ try{ localStorage.setItem(LOG_KEY, JSON.stringify(log)); }catch(_){ /* storage full: keep going without the snapshot */ try{ const slim={}; for(const k in log) slim[k]={...log[k], shot:""}; localStorage.setItem(LOG_KEY, JSON.stringify(slim)); }catch(__){} } }
+let camTargets=new Map(), camSession=new Set(), camRendering=false;
+const thumbCache=new Map();
+function thumbOf(it){
+  const p=(it.photos||[])[0]; if(!p) return null;
+  if(!thumbCache.has(p)){ const im=new Image(); im.crossOrigin="anonymous"; im.src=photoUrl(p); thumbCache.set(p,im); }
+  const im=thumbCache.get(p); return im.complete && im.naturalWidth ? im : null;
+}
+function snapshot(src, box){
+  try{
+    const [x0,y0,x1,y1]=box||[0,0,src.width,src.height];
+    const pad=0.15*Math.max(x1-x0,y1-y0), sx=Math.max(0,x0-pad), sy=Math.max(0,y0-pad);
+    const sw=Math.min(src.width-sx, x1-x0+2*pad), sh=Math.min(src.height-sy, y1-y0+2*pad);
+    const c=document.createElement("canvas"), s=Math.min(1, 220/Math.max(sw,sh)); c.width=Math.round(sw*s); c.height=Math.round(sh*s);
+    c.getContext("2d").drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", 0.72);
+  }catch(_){ return ""; }
+}
+function discover(it, shot){
+  if(camSession.has(it.id)) return;
+  camSession.add(it.id);
+  const log=loadLog(), now=new Date().toISOString(), isNew=!log[it.id];
+  log[it.id] = { first: log[it.id]?.first || now, last: now, count:(log[it.id]?.count||0)+1, shot: shot || log[it.id]?.shot || "" };
+  saveLog(log);
+  showToast(it, isNew);
+  try{ navigator.vibrate && navigator.vibrate(isNew?[30,40,30]:20); }catch(_){}
+  updateLogBtn();
+}
+let toastTimer=null;
+function showToast(it, isNew){
+  const t=$("camToast"), p=(it.photos||[])[0];
+  t.innerHTML = `${p?`<img src="${esc(photoUrl(p))}" alt="">`:""}<div><div class="tk">${isNew?"新發現！":"又遇見了"}</div><div class="tn">${numLabel(it)}　${esc(it.name||"未命名")}</div></div>`;
+  t.dataset.id=it.id;
+  t.classList.remove("show"); void t.offsetWidth; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove("show"), 2600);
+}
+function updateLogBtn(){
+  const log=loadLog(), n=items.filter(i=>log[i.id]).length;
+  $("camLogBtn").textContent=`圖鑑 ${n} / ${items.length}`;
+}
+
+// inference results → targets (called after every analysed frame)
+function camUpdate(itemList, seen, work){
+  const alive=new Set();
+  for(const [idx,s] of seen){
+    if(s.hits<2) continue;
     const it=itemList[idx]; if(!it) continue;
-    const [x0,y0,x1,y1]=s.box, w=x1-x0, h=y1-y0;
-    g.strokeStyle="rgba(255,255,255,.95)"; g.lineWidth=2; g.beginPath(); g.roundRect(x0,y0,w,h,10); g.stroke();
-    const label=`${numLabel(it)}  ${it.name||""}`, tw=g.measureText(label).width+18, lx=Math.max(4,Math.min(x0, innerWidth-tw-4)), ly=Math.max(4,y0-30);
-    g.fillStyle="rgba(255,255,255,.95)"; g.beginPath(); g.roundRect(lx,ly,tw,26,13); g.fill();
-    g.fillStyle="#1d1d1b"; g.fillText(label, lx+9, ly+13);
-    camBoxes.push({id:it.id, x:x0, y:y0, w, h});
+    alive.add(it.id);
+    const t=camTargets.get(it.id);
+    if(t){ t.target=s.box.slice(); t.alive=true; t.score=s.score; }
+    else camTargets.set(it.id,{it, target:s.box.slice(), cur:s.box.slice(), born:performance.now(), alive:true, fade:1, score:s.score});
+    if(!camSession.has(it.id)) discover(it, snapshot(work, s.wbox));
   }
-  if(shown.length){
-    camStatusSet(`畫面裡認出 ${shown.length} 件<div class="open">點標籤可以打開那一件</div>`);
-    setHTML($("camAlt"), shown.slice(0,8).map(([idx])=>itemList[idx]).filter(Boolean).sort((a,b)=>a.num-b.num).map(it=>`<button data-id="${esc(it.id)}">${numLabel(it)} ${esc(it.name||"")}</button>`).join(""));
-  } else {
-    camStatusSet(`把鏡頭對著漂流木<div class="open">還沒認出來，可以靠近一點，或把靈敏度調高</div>`);
-    setHTML($("camAlt"),"");
+  for(const [id,t] of camTargets) if(!alive.has(id)) t.alive=false;
+  const n=alive.size;
+  camStatusSet(n ? `畫面裡認出 ${n} 件<div class="open">點名牌可以看詳細資料</div>` : `把鏡頭對著漂流木<div class="open">還沒認出來，可以靠近一點，或把靈敏度調高</div>`);
+}
+
+// smooth drawing loop, independent of how fast recognition runs
+function camRenderLoop(){
+  if(camRendering) return; camRendering=true;
+  const step=()=>{
+    if($("camOv").classList.contains("hidden")){ camRendering=false; return; }
+    drawTags(); requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+const easeBack = x => { const c1=1.70158, c3=c1+1; return 1 + c3*Math.pow(x-1,3) + c1*Math.pow(x-1,2); };
+function drawTags(){
+  const c=$("camOverlay"), dpr=window.devicePixelRatio||1, W=innerWidth, H=innerHeight;
+  if(c.width!==Math.round(W*dpr) || c.height!==Math.round(H*dpr)){ c.width=Math.round(W*dpr); c.height=Math.round(H*dpr); }
+  const g=c.getContext("2d"); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,W,H);
+  camBoxes=[];
+  if(camMode!=="multi") return;
+  const now=performance.now(), placed=[];
+  const list=[...camTargets.values()].sort((a,b)=>((a.cur[1]+a.cur[3])-(b.cur[1]+b.cur[3])));
+  for(const t of list){
+    t.cur=t.cur.map((v,k)=>v+(t.target[k]-v)*0.22);
+    t.fade = t.alive ? Math.min(1,t.fade+0.12) : t.fade-0.05;
+    if(t.fade<=0){ camTargets.delete(t.it.id); continue; }
+    const ax=(t.cur[0]+t.cur[2])/2, ay=(t.cur[1]+t.cur[3])/2;
+    const pop = easeBack(Math.min(1,(now-t.born)/380));
+    // name tag
+    g.font='500 15px "Noto Sans TC", system-ui, sans-serif';
+    const name=t.it.name||"未命名", numT=numLabel(t.it);
+    const tw=g.measureText(name).width; g.font='11px "Noto Sans TC", system-ui, sans-serif';
+    const nw=g.measureText(numT).width;
+    const im=thumbOf(t.it), th=36, cw=Math.max(tw,nw)+ (im?th+26:22), chh=48;
+    let cx=Math.max(8,Math.min(W-cw-8, ax-cw/2)), cy=Math.max(70, ay-chh-34);
+    for(const r of placed){ if(cx<r.x+r.w && cx+cw>r.x && cy<r.y+r.h+6 && cy+chh+6>r.y) cy=r.y+r.h+8; }
+    placed.push({x:cx,y:cy,w:cw,h:chh});
+    g.save(); g.globalAlpha=Math.max(0,t.fade);
+    // anchor dot with soft pulse
+    const pulse=(Math.sin(now/260)+1)/2;
+    g.strokeStyle=`rgba(255,255,255,${0.35+0.35*pulse})`; g.lineWidth=2;
+    g.beginPath(); g.arc(ax,ay,10+4*pulse,0,Math.PI*2); g.stroke();
+    g.fillStyle="#fff"; g.beginPath(); g.arc(ax,ay,5,0,Math.PI*2); g.fill();
+    g.strokeStyle="rgba(255,255,255,.9)"; g.lineWidth=1.5;
+    g.beginPath(); g.moveTo(ax,ay-6); g.lineTo(Math.max(cx+14,Math.min(cx+cw-14,ax)), cy+chh); g.stroke();
+    g.translate(ax, cy+chh); g.scale(pop,pop); g.translate(-ax, -(cy+chh));
+    g.shadowColor="rgba(0,0,0,.25)"; g.shadowBlur=12; g.shadowOffsetY=3;
+    g.fillStyle="rgba(255,255,255,.96)"; g.beginPath(); g.roundRect(cx,cy,cw,chh,chh/2); g.fill();
+    g.shadowColor="transparent";
+    let tx=cx+14;
+    if(im){
+      g.save(); g.beginPath(); g.arc(cx+6+th/2, cy+chh/2, th/2, 0, Math.PI*2); g.clip();
+      const s=Math.max(th/im.naturalWidth, th/im.naturalHeight), iw=im.naturalWidth*s, ih=im.naturalHeight*s;
+      g.drawImage(im, cx+6+th/2-iw/2, cy+chh/2-ih/2, iw, ih); g.restore();
+      tx=cx+th+14;
+    }
+    g.fillStyle="#8a8a85"; g.font='11px "Noto Sans TC", system-ui, sans-serif'; g.textBaseline="alphabetic";
+    g.fillText(numT, tx, cy+19);
+    g.fillStyle="#1d1d1b"; g.font='500 15px "Noto Sans TC", system-ui, sans-serif';
+    g.fillText(name, tx, cy+37);
+    g.restore();
+    if(t.alive) camBoxes.push({id:t.it.id, x:cx, y:cy, w:cw, h:chh}, {id:t.it.id, x:ax-22, y:ay-22, w:44, h:44});
   }
 }
+
+/* ---------- discovery log ---------- */
+let logView="time";
+function openLog(){ renderLog(); open("logOv"); }
+function renderLog(){
+  const log=loadLog(), found=items.filter(i=>log[i.id]);
+  $("logCount").textContent=`已發現 ${found.length} / ${items.length}`;
+  $("logBar").style.width = items.length ? (found.length/items.length*100)+"%" : "0";
+  document.querySelectorAll("#logSeg button").forEach(b=>b.classList.toggle("on", b.dataset.v===logView));
+  const when=iso=>{ const d=new Date(iso); return `${d.getFullYear()}.${String(d.getMonth()+1).padStart(2,"0")}.${String(d.getDate()).padStart(2,"0")} ${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`; };
+  if(logView==="time"){
+    const list=found.sort((a,b)=>String(log[b.id].last).localeCompare(String(log[a.id].last)));
+    $("logBody").innerHTML = list.length ? list.map(it=>{
+      const r=log[it.id], img=r.shot || ((it.photos||[])[0]?photoUrl(it.photos[0]):"");
+      return `<button class="res" data-id="${esc(it.id)}">${img?`<img src="${esc(img)}" alt="">`:`<span class="noimg"></span>`}
+        <span class="t"><b>${numLabel(it)}　${esc(it.name||"未命名")}</b><small>首次發現 ${when(r.first)}${r.count>1?` · 遇見 ${r.count} 次`:""}</small></span></button>`;
+    }).join("") : `<p class="hint" style="padding:20px 0;text-align:center">還沒有發現任何一件。打開「拍照找」，把鏡頭對著收藏吧！</p>`;
+  } else {
+    $("logBody").innerHTML = `<div class="zukan">${items.slice().sort((a,b)=>a.num-b.num).map(it=>{
+      const got=!!log[it.id], p=(it.photos||[])[0];
+      return got ? `<button class="zk got" data-id="${esc(it.id)}">${p?`<img src="${esc(photoUrl(p))}" alt="">`:`<span class="zq"></span>`}<span>${numLabel(it)}</span></button>`
+                 : `<div class="zk"><span class="zq">？</span><span>${numLabel(it)}</span></div>`;
+    }).join("")}</div>`;
+  }
+}
+$("logSeg").addEventListener("click", e=>{ const b=e.target.closest("button"); if(b){ logView=b.dataset.v; renderLog(); } });
+$("logBody").addEventListener("click", e=>{ const b=e.target.closest("[data-id]"); if(b) openDetail(b.dataset.id); });
+$("logClear").addEventListener("click", ()=>{
+  const box=$("logConfirm");
+  box.innerHTML=`<div class="confirm">清除這台裝置上的所有發現紀錄？收藏資料不會受影響。<div class="btns" style="margin-top:12px"><button class="btn" id="lcNo">取消</button><button class="btn danger" id="lcYes">清除</button></div></div>`;
+  $("lcNo").onclick=()=>box.innerHTML="";
+  $("lcYes").onclick=()=>{ try{ localStorage.removeItem(LOG_KEY); }catch(_){} box.innerHTML=""; renderLog(); };
+});
+$("camLogBtn").addEventListener("click", ()=>{ stopCam(); openLog(); });
+$("camToast").addEventListener("click", e=>{ const id=e.currentTarget.dataset.id; if(id){ stopCam(); openDetail(id); } });
 
 let findRun=0, findUrl=null;
 function findStatus(t, frac){
