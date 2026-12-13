@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-theme="ivory" data-font="song">
+<html lang="zh-Hant" data-theme="white" data-font="song">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,16 +10,18 @@
 <style>
   /* ============ 博物館標本冊 ============ */
   :root{
-    --accent:#7a2e2a; --cols:2; --ratio:4/5;
+    --accent:#111111; --cols:2; --ratio:4/5;
     --song:"Chiron Sung HK","Noto Serif TC","Songti TC",serif;
     --serif:"Noto Serif TC","Songti TC",serif;
     --sans:"Noto Sans TC",system-ui,sans-serif;
     --type:"Cutive Mono","Courier New",monospace;
     --hand:"LXGW WenKai TC",serif;
   }
-  html[data-theme="ivory"]{ --bg:#f4f1ea; --panel:#faf8f3; --mat:#e9e4d9; --ink:#22201c; --muted:#7d776c; --line:#cfc8ba; --faint:#e1dbcf; --on-accent:#f8f5ee; }
-  html[data-theme="white"]{ --bg:#fdfcfa; --panel:#ffffff; --mat:#f0eee9; --ink:#1f1e1b; --muted:#85817a; --line:#dcd8d0; --faint:#ebe8e2; --on-accent:#fff; }
-  html[data-theme="night"]{ --bg:#191816; --panel:#211f1c; --mat:#2a2824; --ink:#e6e0d4; --muted:#968f82; --line:#3a3630; --faint:#2c2a26; --on-accent:#191816; }
+  /* black and white: pure neutral greys, no tint */
+  html[data-theme="white"]{ --bg:#ffffff; --panel:#ffffff; --mat:#f2f2f2; --ink:#111111; --muted:#6e6e6e; --line:#d6d6d6; --faint:#ebebeb; --on-accent:#ffffff; }
+  html[data-theme="grey"] { --bg:#f4f4f4; --panel:#fafafa; --mat:#e8e8e8; --ink:#111111; --muted:#6a6a6a; --line:#cfcfcf; --faint:#e2e2e2; --on-accent:#ffffff; }
+  html[data-theme="black"]{ --bg:#0e0e0e; --panel:#161616; --mat:#1f1f1f; --ink:#ededed; --muted:#9a9a9a; --line:#333333; --faint:#232323; --on-accent:#0e0e0e; }
+  html.bwphotos .photo img, html.bwphotos .hero img, html.bwphotos .ph img, html.bwphotos .res img{filter:grayscale(1)}
   html[data-font="song"]{ --head:var(--song); --body:var(--serif); }
   html[data-font="sans"]{ --head:var(--sans); --body:var(--sans); }
   html[data-font="kai"] { --head:var(--hand); --body:var(--serif); }
@@ -128,10 +130,9 @@
   .btn:hover{border-color:var(--ink)}
   .btn.primary{background:var(--ink);border-color:var(--ink);color:var(--bg)}
   .btn.small{flex:0 0 auto;padding:8px 16px}
-  .btn.danger{color:#9b3428;border-color:currentColor}
-  html[data-theme="night"] .btn.danger{color:#df8a76}
+  .btn.danger{color:var(--ink);border-color:var(--ink)}
   .btn:disabled{opacity:.5}
-  .err{color:#9b3428;font-size:13px;margin-top:12px}
+  .err{color:var(--ink);font-weight:500;font-size:13px;margin-top:12px}
   .hint{font-size:13px;color:var(--muted);margin:4px 0 8px}
 
   .seg{display:flex;border:1px solid var(--line)}
@@ -280,7 +281,7 @@
     <input id="sSub" class="in" maxlength="60">
 
     <div class="lbl">背景</div>
-    <div class="seg" data-key="theme"><button data-v="ivory">象牙</button><button data-v="white">白</button><button data-v="night">夜</button></div>
+    <div class="seg" data-key="theme"><button data-v="white">白</button><button data-v="grey">淺灰</button><button data-v="black">黑</button></div>
 
     <div class="lbl">字體</div>
     <div class="seg" data-key="font"><button data-v="song">宋體</button><button data-v="sans">黑體</button><button data-v="kai">手寫</button></div>
@@ -295,7 +296,8 @@
     <div class="seg" data-key="cols"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div>
 
     <div class="toggle"><span>顯示名稱和地點</span><button class="switch" id="capSwitch" aria-label="顯示文字"></button></div>
-    <div class="toggle"><span>顯示分類名稱</span><button class="switch" id="dotSwitch" aria-label="顯示分類色點"></button></div>
+    <div class="toggle"><span>顯示分類名稱</span><button class="switch" id="dotSwitch" aria-label="顯示分類名稱"></button></div>
+    <div class="toggle"><span>照片也轉成黑白</span><button class="switch" id="bwSwitch" aria-label="照片黑白"></button></div>
 
     <div class="btns"><button class="btn" id="resetStyle">恢復預設</button><button class="btn primary" data-close="styleOv">完成</button></div>
   </div>

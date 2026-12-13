@@ -1,7 +1,7 @@
 /* 拾物圖鑑 — Supabase 版 */
-const CAT_COLORS = ["#b5845a","#7d9473","#c47a62","#6f8fa6","#c2a24e","#8e7aa8","#b07a90","#8d8a7c"];
-const ACCENTS = ["#7a2e2a","#22201c","#2f4f45","#2c3e5c","#8a6a2f","#5a5f66"];
-const DEFAULT_STYLE = {v:3, title:"拾物圖鑑", sub:"", theme:"ivory", font:"song", accent:"#7a2e2a", ratio:"4/5", cols:"2", captions:true, dots:true};
+const CAT_COLORS = ["#111111","#555555","#8a8a8a","#b5b5b5","#333333","#707070","#9f9f9f","#c8c8c8"];
+const ACCENTS = ["#111111","#444444","#777777"];
+const DEFAULT_STYLE = {v:4, title:"拾物圖鑑", sub:"", theme:"white", font:"song", accent:"#111111", ratio:"4/5", cols:"2", captions:true, dots:true, bw:false};
 const icon = n => `<svg class="ic"><use href="#i-${n}"/></svg>`;
 const BUCKET = "photos";
 
@@ -44,8 +44,9 @@ async function loadAll(){
   cats = Array.isArray(c?.list) ? c.list.filter(x=>x&&x.id&&x.name) : [];
   const s = get("style");
   const saved = s&&typeof s==="object" ? s : {};
-  style = saved.v===3 ? {...DEFAULT_STYLE, ...saved}
-        : {...DEFAULT_STYLE, ...Object.fromEntries(["title","sub","cols","captions","dots"].filter(k=>k in saved).map(k=>[k,saved[k]]))};
+  // older looks keep their layout and text choices; colours start over in black and white
+  const keep = saved.v===4 ? Object.keys(saved) : ["title","sub","cols","captions","dots","font","ratio"];
+  style = {...DEFAULT_STYLE, ...Object.fromEntries(keep.filter(k=>k in saved).map(k=>[k,saved[k]]))};
   items.forEach(i=>{ if(i.categoryId && !catById(i.categoryId)) i.categoryId=""; });
   applyStyle(); render();
 }
@@ -57,10 +58,11 @@ async function saveSetting(key, value){
 /* ---------- appearance ---------- */
 function applyStyle(){
   const s=style, html=document.documentElement;
-  html.dataset.theme = ["ivory","white","night"].includes(s.theme)?s.theme:"ivory";
+  html.dataset.theme = ["white","grey","black"].includes(s.theme)?s.theme:"white";
   html.dataset.font = ["song","sans","kai"].includes(s.font)?s.font:"song";
-  let accent = /^#[0-9a-f]{6}$/i.test(s.accent)?s.accent:"#7a2e2a";
-  if(html.dataset.theme==="night" && accent==="#22201c") accent="#e6e0d4";
+  let accent = ACCENTS.includes(s.accent)?s.accent:"#111111";
+  if(html.dataset.theme==="black") accent = accent==="#111111" ? "#ededed" : accent==="#444444" ? "#bbbbbb" : "#8f8f8f";
+  html.classList.toggle("bwphotos", s.bw===true);
   html.style.setProperty("--accent", accent);
   const ratio = ["auto","1/1","4/5","4/3"].includes(s.ratio)?s.ratio:"4/5";
   html.style.setProperty("--ratio", ratio==="auto"?"4/5":ratio);
@@ -78,6 +80,7 @@ function renderStyleSheet(){
   $("accentSw").innerHTML = ACCENTS.map(c=>`<button class="sw ${style.accent===c?"on":""}" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join("");
   $("capSwitch").classList.toggle("on", style.captions!==false);
   $("dotSwitch").classList.toggle("on", style.dots!==false);
+  $("bwSwitch").classList.toggle("on", style.bw===true);
 }
 let styleTimer=null;
 function setStyle(patch, delay=0){
@@ -92,6 +95,7 @@ document.querySelectorAll("#styleOv .seg").forEach(seg=>seg.addEventListener("cl
 $("accentSw").addEventListener("click", e=>{ const b=e.target.closest(".sw"); if(b) setStyle({accent:b.dataset.c}); });
 $("capSwitch").addEventListener("click", ()=>setStyle({captions: style.captions===false}));
 $("dotSwitch").addEventListener("click", ()=>setStyle({dots: style.dots===false}));
+$("bwSwitch").addEventListener("click", ()=>setStyle({bw: style.bw!==true}));
 $("sTitle").addEventListener("input", e=>setStyle({title:e.target.value.trim()}, 700));
 $("sSub").addEventListener("input", e=>setStyle({sub:e.target.value.trim()}, 700));
 $("resetStyle").addEventListener("click", ()=>{ setStyle({...DEFAULT_STYLE}); $("sTitle").value=style.title; $("sSub").value=""; });
