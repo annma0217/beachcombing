@@ -73,13 +73,9 @@
   .photo{aspect-ratio:var(--ratio);background:var(--mat);display:flex;align-items:center;justify-content:center;padding:9%;overflow:hidden}
   .photo img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;display:block;box-shadow:0 1px 2px rgba(0,0,0,.12)}
   .photo .none{font-family:var(--sans);font-size:12px;color:var(--muted)}
-  html.masonry .grid{display:block;column-count:var(--cols);column-gap:0;border-left:none}
-  @media(min-width:640px){html.masonry .grid{column-count:calc(var(--cols) + 1)}}
-  @media(min-width:1180px){html.masonry .grid{column-count:calc(var(--cols) + 2)}}
-  @media(min-width:1440px){html.masonry .grid{column-count:calc(var(--cols) + 3)}}
-  html.masonry .item{break-inside:avoid;display:block;border-right:none;padding:16px 12px 20px}
-  html.masonry .photo{aspect-ratio:auto;padding:0;background:none}
-  html.masonry .photo img{width:100%;box-shadow:none}
+  /* 原比例: same table of cells, every photo shown whole (never cropped) inside one shared frame so rows line up */
+  html.masonry .photo{aspect-ratio:4/3;padding:0;background:none}
+  html.masonry .photo img{width:100%;height:100%;object-fit:contain;box-shadow:none}
   .cap{padding-top:12px}
   .cap-no{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-family:var(--type);font-size:12px;color:var(--muted)}
   .cap-no b{font-weight:400;color:var(--accent);font-size:13px;margin-left:1px}
@@ -335,7 +331,7 @@
 <div id="detOv" class="overlay hidden"><div class="sheet" id="det"></div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=202612131833"></script>
-<script src="app.js?v=202612131833"></script>
+<script src="config.js?v=202612132048"></script>
+<script src="app.js?v=202612132048"></script>
 </body>
 </html>
