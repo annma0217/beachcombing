@@ -49,7 +49,6 @@
   .bar{display:flex;align-items:flex-end;gap:24px;border-bottom:1px solid var(--line);margin-bottom:32px}
   .index{display:flex;gap:24px;overflow-x:auto;scrollbar-width:none;flex:1;min-width:0;counter-reset:cat}
   .tab{display:flex;align-items:baseline;gap:8px;background:none;border:none;border-bottom:2px solid transparent;margin-bottom:-1px;padding:12px 0;cursor:pointer;color:var(--muted);white-space:nowrap;flex:0 0 auto;font-family:var(--head);font-size:15px}
-  .tab[data-t]:not([data-t="__all"]):not([data-t=""])::before{counter-increment:cat;content:counter(cat,upper-roman)".";font-family:var(--type);font-size:12px;color:var(--muted)}
   .tab .c{font-family:var(--type);font-size:12px}
   .tab.on{color:var(--ink);border-bottom-color:var(--ink)}
   .tab.manage{font-family:var(--sans);font-size:12px;align-self:center;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--line)}
@@ -88,7 +87,8 @@
   .cap h3{font-family:var(--head);font-weight:600;font-size:16px;margin:2px 0 0;line-height:1.45;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .cap small{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--sans)}
   html.nocap .cap{display:none}
-  .dot{display:none}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;vertical-align:1px;flex:0 0 auto}
+  .tab .dot{margin-right:0;align-self:center}
   .empty{padding:80px 0;color:var(--muted);font-size:15px;line-height:2;border-top:1px solid var(--line)}
   .colophon{margin-top:40px;padding-top:12px;border-top:1px solid var(--ink);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-family:var(--sans);font-size:12px;color:var(--muted)}
 
@@ -150,7 +150,7 @@
   .mgr-row{display:flex;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--faint)}
   .mgr-row .in{flex:1;border:none;font-family:var(--head)}
   .mgr-row .cnt{font-family:var(--type);font-size:12px;color:var(--muted);white-space:nowrap}
-  .cdot{width:12px;height:12px;border:none;cursor:pointer;flex:0 0 auto}
+  .cdot{width:12px;height:12px;border-radius:50%;border:none;cursor:pointer;flex:0 0 auto}
   .icon-btn{background:none;border:none;color:var(--muted);cursor:pointer;font-family:var(--sans);font-size:12px;padding:4px 8px}
   .confirm{border:1px solid var(--line);padding:12px 16px;margin-top:12px;font-size:13px;background:var(--bg)}
 
@@ -296,7 +296,7 @@
     <div class="seg" data-key="cols"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div>
 
     <div class="toggle"><span>顯示名稱和地點</span><button class="switch" id="capSwitch" aria-label="顯示文字"></button></div>
-    <div class="toggle"><span>顯示分類名稱</span><button class="switch" id="dotSwitch" aria-label="顯示分類名稱"></button></div>
+    <div class="toggle"><span>顯示分類（色點與名稱）</span><button class="switch" id="dotSwitch" aria-label="顯示分類名稱"></button></div>
     <div class="toggle"><span>照片也轉成黑白</span><button class="switch" id="bwSwitch" aria-label="照片黑白"></button></div>
 
     <div class="btns"><button class="btn" id="resetStyle">恢復預設</button><button class="btn primary" data-close="styleOv">完成</button></div>

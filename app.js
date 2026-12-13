@@ -1,7 +1,8 @@
 /* 拾物圖鑑 — Supabase 版 */
-const CAT_COLORS = ["#111111","#555555","#8a8a8a","#b5b5b5","#333333","#707070","#9f9f9f","#c8c8c8"];
+const CAT_COLORS = ["#b0784a","#6f8f6a","#c0634f","#5f84a3","#c9a43c","#8a72a8","#b06f8a","#7c8a8f"];
 const ACCENTS = ["#111111","#444444","#777777"];
 const DEFAULT_STYLE = {v:4, title:"拾物圖鑑", sub:"", theme:"white", font:"song", accent:"#111111", ratio:"4/5", cols:"2", captions:true, dots:true, bw:false};
+const dotOf = c => c ? `<span class="dot" style="background:${esc(c.color)}"></span>` : "";
 const icon = n => `<svg class="ic"><use href="#i-${n}"/></svg>`;
 const BUCKET = "photos";
 
@@ -112,7 +113,7 @@ function render(){
   if(tab==="" && !uncat) tab="__all";
   $("index").innerHTML =
     `<button class="tab ${tab==="__all"?"on":""}" data-t="__all">全部<span class="c">${items.length}</span></button>`
-    + cats.map(c=>`<button class="tab ${tab===c.id?"on":""}" data-t="${esc(c.id)}">${esc(c.name)}<span class="c">${count(c.id)}</span></button>`).join("")
+    + cats.map(c=>`<button class="tab ${tab===c.id?"on":""}" data-t="${esc(c.id)}">${dotOf(c)}${esc(c.name)}<span class="c">${count(c.id)}</span></button>`).join("")
     + (uncat?`<button class="tab ${tab===""?"on":""}" data-t="">未分類<span class="c">${uncat}</span></button>`:"")
     + (canWrite?`<button class="tab manage" id="manageBtn">${cats.length?"編輯分類":"＋ 建立分類"}</button>`:"");
 
@@ -130,7 +131,7 @@ function render(){
     const p=(i.photos||[])[0], c=catById(i.categoryId);
     return `<article class="item" data-id="${esc(i.id)}">
       <div class="photo">${p?`<img loading="lazy" src="${esc(photoUrl(p))}" alt="${esc(i.name)}">`:`<span class="none">尚無照片</span>`}</div>
-      <div class="cap"><div class="cap-no"><span>No.<b>${String(i.num).padStart(3,"0")}</b></span>${showDot?`<span class="cat">${esc(c?.name||"未分類")}</span>`:""}</div>
+      <div class="cap"><div class="cap-no"><span>No.<b>${String(i.num).padStart(3,"0")}</b></span>${showDot?`<span class="cat">${dotOf(c)}${esc(c?.name||"未分類")}</span>`:""}</div>
       <h3>${esc(i.name||"未命名")}</h3>
       <small>${esc([i.place, fmtDate(i.date)||"日期不詳"].filter(Boolean).join(" · "))}</small></div>
     </article>`;
@@ -259,14 +260,14 @@ function openDetail(id){
   const pos=viewIds.indexOf(id), total=viewIds.length;
   const nav = total>1 && pos>=0 ? `<div class="dnav"><button class="navb" data-step="-1" aria-label="上一件">${icon("left")}</button><span>${pos+1} / ${total}</span><button class="navb" data-step="1" aria-label="下一件">${icon("right")}</button></div>` : "";
   const c=catById(i.categoryId), photos=i.photos||[];
-  const rows=[["分類",c?.name||"未分類"],["撿拾日期",fmtDate(i.date)||"不詳"],["地點",i.place],["種類／材質",i.kind],
+  const rows=[["分類",c?.name||"未分類",dotOf(c)+esc(c?.name||"未分類")],["撿拾日期",fmtDate(i.date)||"不詳"],["地點",i.place],["種類／材質",i.kind],
     ["尺寸",sizeOf(i)?sizeOf(i)+" cm":""],["重量",i.weight!==""&&i.weight!=null?i.weight+" g":""]].filter(r=>r[1]);
   $("det").innerHTML=`
     <div class="sheet-h"><span class="entry-no">No.<b>${String(i.num).padStart(3,"0")}</b></span>${nav}<button class="x" data-close="detOv" aria-label="關閉">${icon("x")}</button></div>
     ${photos.length?`<div class="hero" id="hero">${photos.map(p=>`<img src="${esc(photoUrl(p))}" alt="">`).join("")}</div>
       ${photos.length>1?`<div class="dots" id="dots">1 / ${photos.length}</div>`:""}`:""}
     <div class="d-title">${esc(i.name||"未命名")}</div>
-    <dl class="fields">${rows.map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+    <dl class="fields">${rows.map(([k,v,h])=>`<div><dt>${k}</dt><dd>${h||esc(v)}</dd></div>`).join("")}</dl>
     ${(i.tags||[]).length?`<div class="tags">${i.tags.map(t=>`<span>#${esc(t)}</span>`).join("")}</div>`:""}
     ${i.notes?`<div class="notes"><div class="notes-h">備註</div>${esc(i.notes)}</div>`:""}
     ${canWrite?`<div class="btns"><button class="btn danger" id="delBtn">刪除</button><button class="btn primary" id="editBtn">編輯</button></div><div id="delBox"></div>`:""}`;
